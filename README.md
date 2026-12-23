@@ -1,14 +1,16 @@
 # BYU AI Code Mother · Python
 
-[需求文档](需求文档.md) · [阶段 0 源码映射](docs/源码映射.md)
+[需求文档](需求文档.md) · [阶段 0 源码映射](docs/源码映射.md) · [阶段 2 用户和应用管理](docs/用户和应用管理.md)
 
-当前完成阶段 1 后端基础设施和 Vue 3 联调页。页面显示 FastAPI、MySQL 和 Redis 的实际可用性与响应时间，支持手动检测、自动检测和展开详情。用户、应用、模型调用、SSE 及工作流按后续阶段实施。启动无需模型密钥。
+当前完成阶段 2。注册后可登录工作台，创建、查询、重命名和删除自己的应用，管理员可调整账号权限。项目类型由用户选择，创建应用会准备独立的空代码目录。模型调用、代码生成、SSE 及工作流留在后续阶段，启动无需模型密钥。
 
 ## 本地启动
 
 需要 Python 3.12+、uv、Node.js 20.19+（22 系列请用 22.12+）、npm 和已运行的 Docker Compose v2。以下命令从仓库根目录执行，示例使用 PowerShell。
 
 默认配置仅用于本机开发。可按需复制根目录的 `.env.example` 为 `.env`，由 Compose 与后端共同读取。已有外部 MySQL / Redis 时，填写实际参数、确保目标数据库已创建并跳过 Compose 命令。请使用单独的开发数据库。
+
+建议使用 `python -c "import secrets; print(secrets.token_urlsafe(48))"` 生成独立密钥，写入根目录 `.env` 中的 `JWT_SECRET`。未设置时后端会在启动时生成临时密钥，重启会使之前的令牌失效。多进程运行需配置相同的密钥。请勿提交 `.env` 或代码目录。
 
 **终端一** 启动依赖、应用迁移并运行 FastAPI。
 
@@ -28,7 +30,9 @@ npm ci
 npm run dev
 ```
 
-访问 [服务状态](http://127.0.0.1:5173/) 和 [API 文档](http://127.0.0.1:8000/api/docs)。Vite 代理 `/api` 到本机 8000 端口，其他地址可在启动 Vite 前设置 `$env:API_TARGET`。前后端分别用 Ctrl+C 停止，在根目录运行 `docker compose stop` 可停止依赖并保留数据。
+访问 [应用工作台](http://127.0.0.1:5173/)、[服务状态](http://127.0.0.1:5173/#status) 和 [API 文档](http://127.0.0.1:8000/api/docs)。Vite 代理 `/api` 到本机 8000 端口，其他地址可在启动 Vite 前设置 `$env:API_TARGET`。前后端分别用 Ctrl+C 停止，在根目录运行 `docker compose stop` 可停止依赖并保留数据。
+
+所有新账号均为普通用户。要设立首位管理员，先注册并核实账号归属，再在 `backend` 目录运行 `uv run python -m app.promote 账号名`。重新登录后可见“用户管理”。
 
 ## 请求流程与边界
 
@@ -51,7 +55,7 @@ flowchart LR
 
 - `backend/app/main.py` 在应用生命周期中创建连接池与会话工厂，退出时关闭。每个业务请求可通过 `get_session` 获取独立会话。依赖故障时仍可访问进程探针，避免把依赖中断误判为进程退出。
 - `backend/app/core/` 集中管理配置、数据库、异常处理与统一 JSON 响应。成功码为 0，失败保留 HTTP 状态。探测默认超时 3 秒，日志输出到控制台。
-- `backend/migrations/` 版本 0001 只建立 Alembic 版本跟踪。后续新增 ORM 模型应在迁移环境中加载到 Base.metadata，再生成、审查并执行迁移。
+- `backend/migrations/` 版本 0001 建立 Alembic 版本跟踪，0002 创建 users、apps 表、外键及索引。已有阶段 1 环境也要执行 `uv run alembic upgrade head`。
 - `frontend/src/api/health.ts` 同时请求两个探针。检查失败显示异常，未能取得有效结果的依赖显示未知。
 - Compose 只在回环地址发布 MySQL 13306 和 Redis 16379。MySQL 的初始化变量仅在空数据卷首次启动时生效。若调整端口，请同步检查后端配置。
 
@@ -74,7 +78,7 @@ npm test
 npm run build
 ```
 
-验收标准为迁移无差异、全部测试通过、Vue 类型检查与生产构建通过、页面显示 3 项可用。可在仓库根目录执行 `docker compose stop redis`，点击“立即检测”确认只有 Redis 显示异常，随后用 `docker compose start redis` 恢复并复测。
+验收标准为迁移无差异、含集成测试的后端套件和前端测试通过、Vue 类型检查与生产构建通过、服务状态页显示 3 项可用。阶段 2 的业务测试默认使用隔离的 SQLite，开启集成测试后还会在 MySQL 的可回滚事务中验证双用户 CRUD。
 
 ## 阶段复盘
 

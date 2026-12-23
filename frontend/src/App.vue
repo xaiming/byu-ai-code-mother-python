@@ -1,118 +1,89 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import {
-  ArrowUpRight, BookOpen, Check, ChevronDown, CircleAlert, Clock3,
-  Database, Layers3, LoaderCircle, Monitor, RefreshCw, Zap,
-} from '@lucide/vue'
-import { checkServices, type Services } from './api/health'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { Activity, ArrowUpRight, LayoutGrid, LogOut, Users } from '@lucide/vue'
+import { api, clearSession, notice, restoreSession, user, type User } from './api/client'
+import Status from './Status.vue'
+import Login from './Login.vue'
+import Workspace from './Workspace.vue'
+import Members from './Members.vue'
+import Modal from './Modal.vue'
 
-const services = [
-  { key: 'api', name: 'FastAPI', icon: Zap, role: '后端接口', method: 'GET /api/health/',
-    detail: '从浏览器发起请求，收到 healthy 即表示接口可用。', hint: '请检查后端进程和 Vite 代理地址。' },
-  { key: 'mysql', name: 'MySQL', icon: Database, role: '关系型数据库', method: 'SELECT 1',
-    detail: '后端通过 SQLAlchemy 连接业务数据库并执行查询。', hint: '请检查 MySQL 容器、数据库名称和连接凭据。' },
-  { key: 'redis', name: 'Redis', icon: Layers3, role: '缓存服务', method: 'PING',
-    detail: '后端向 Redis 发送 PING，等待服务器响应。', hint: '请检查 Redis 容器及 REDIS_URL 配置。' },
-] as const
-
-const results = ref<Services>()
-const loading = ref(false)
-const auto = ref(true)
-const expanded = ref<string>()
-const updated = ref('')
-const online = computed(() => services.filter(s => results.value?.[s.key]?.ok).length)
-const allReady = computed(() => online.value === services.length)
-const summary = computed(() => {
-  if (!results.value) return '正在检测服务'
-  if (allReady.value) return '所有服务运行正常'
-  if (!results.value.api.ok) return '后端接口不可用'
-  if (!results.value.mysql) return '无法获取依赖状态'
-  return '部分服务不可用'
+const route = ref(location.hash)
+const initializing = ref(true)
+const editing = ref(false)
+const nickname = ref('')
+const error = ref('')
+const busy = ref(false)
+watch(() => user.value?.id, () => {
+  editing.value = false
+  nickname.value = error.value = ''
 })
+function navigate() { route.value = location.hash }
+onMounted(async () => {
+  window.addEventListener('hashchange', navigate)
+  try { await restoreSession() }
+  catch (e) { if (!notice.value) notice.value = (e as Error).message }
+  finally { initializing.value = false }
+})
+onUnmounted(() => window.removeEventListener('hashchange', navigate))
 
-let timer: number
-async function refresh() {
-  if (loading.value) return
-  loading.value = true
+async function logout() {
+  busy.value = true
   try {
-    results.value = await checkServices()
-    updated.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    await api('/user/logout', 'POST')
+    clearSession()
+  } catch {
+    clearSession('已退出当前页面，未能确认其他会话已注销。')
   } finally {
-    loading.value = false
+    location.hash = ''
+    busy.value = false
   }
 }
 
-onMounted(() => {
-  refresh()
-  timer = window.setInterval(() => {
-    if (auto.value && !document.hidden) refresh()
-  }, 30000)
-})
-onUnmounted(() => window.clearInterval(timer))
+async function saveProfile() {
+  busy.value = true
+  try {
+    user.value = await api<User>('/user/profile', 'PATCH', { userName: nickname.value })
+    editing.value = false
+  } catch (e) { error.value = (e as Error).message }
+  finally { busy.value = false }
+}
 </script>
 
 <template>
   <header>
     <div class="topbar">
-      <div class="brand"><img src="/mark.svg" width="34" alt="" />BYU Code Mother</div>
-      <a href="/api/docs" target="_blank" rel="noopener">
-        <BookOpen :size="17" /> API 文档 <ArrowUpRight :size="15" />
-      </a>
+      <a class="brand" href="#"><img src="/mark.svg" width="34" alt="" />BYU Code Mother</a>
+      <nav>
+        <a href="#" :class="{ active: !route }"><LayoutGrid :size="16" />我的应用</a>
+        <a v-if="user?.userRole === 'admin'" href="#users" :class="{ active: route === '#users' }">
+          <Users :size="16" />用户管理
+        </a>
+        <a href="#status" :class="{ active: route === '#status' }"><Activity :size="16" />服务状态</a>
+        <a href="/api/docs" target="_blank" rel="noopener">API 文档 <ArrowUpRight :size="15" /></a>
+      </nav>
+      <div v-if="user" class="identity">
+        <button title="编辑昵称" @click="nickname = user.userName; error = ''; editing = true">
+          <span>{{ user.userName.slice(0, 1).toUpperCase() }}</span>
+          <b>{{ user.userName }}</b>
+        </button>
+        <button title="退出所有登录会话" aria-label="退出登录" :disabled="busy" @click="logout"><LogOut :size="17" /></button>
+      </div>
     </div>
   </header>
-  <main>
-    <div class="toolbar">
-      <h1>服务状态</h1>
-      <span class="environment"><Monitor :size="14" />本地开发</span>
-      <button class="refresh" :disabled="loading" @click="refresh">
-        <RefreshCw :size="16" :class="{ spin: loading }" />{{ loading ? '检测中' : '立即检测' }}
-      </button>
-    </div>
 
-    <section class="overview" aria-live="polite">
-      <img src="/stack.svg" alt="" />
-      <div class="summary">
-        <span class="indicator" :class="{ issue: results && !allReady }">
-          <LoaderCircle v-if="!results" class="spin" />
-          <Check v-else-if="allReady" :stroke-width="3" />
-          <CircleAlert v-else />
-        </span>
-        <h2>{{ summary }}</h2>
-      </div>
-      <p>{{ results ? online : '–' }} / {{ services.length }} 项服务可用</p>
-    </section>
+  <Status v-if="route === '#status'" />
+  <main v-else-if="initializing" class="muted">正在恢复登录状态…</main>
+  <Login v-else-if="!user" />
+  <Members v-else-if="route === '#users' && user.userRole === 'admin'" />
+  <Workspace v-else :key="user.id" />
 
-    <section class="panel" aria-label="服务详情">
-      <div class="panel-heading">
-        <h2>服务详情</h2>
-        <button role="switch" :aria-checked="auto" class="switch" @click="auto = !auto">
-          每 30 秒自动检测 <span></span>
-        </button>
-      </div>
-      <div class="grid labels">
-        <span>服务名称</span><span class="method">检测方式</span><span>响应时间</span><span>状态</span>
-      </div>
-      <div v-for="s in services" :key="s.key" class="service">
-        <button class="grid row" :aria-expanded="expanded === s.key"
-          @click="expanded = expanded === s.key ? undefined : s.key">
-          <span class="name">
-            <span :class="['icon', s.key]"><component :is="s.icon" :size="22" /></span>
-            <span><strong>{{ s.name }}</strong><small>{{ s.role }}</small></span>
-          </span>
-          <code class="method">{{ s.method }}</code>
-          <span class="latency">{{ results?.[s.key]?.ok ? results[s.key]!.latency_ms.toFixed(1) + ' ms' : '—' }}</span>
-          <span class="badge" :class="!results?.[s.key] ? '' : results[s.key]?.ok ? 'ok' : 'failed'">
-            {{ !results ? '检测中' : !results[s.key] ? '未知' : results[s.key]?.ok ? '正常' : '异常' }}
-          </span>
-          <ChevronDown class="caret" :size="17" />
-        </button>
-        <div v-if="expanded === s.key" class="details">
-          <code>{{ s.method }}</code> {{ s.detail }}
-          <strong v-if="results && !results[s.key]">请先确认就绪接口可用。</strong>
-          <strong v-else-if="results && !results[s.key]?.ok">{{ s.hint }}</strong>
-        </div>
-      </div>
-    </section>
-    <footer><Clock3 :size="14" /> 上次检测 {{ updated || '—' }}</footer>
-  </main>
+  <Modal v-if="editing && user" title="个人资料" :busy="busy" @close="editing = false">
+    <form class="fields" @submit.prevent="saveProfile">
+      <p class="muted">账号 {{ user.userAccount }} · {{ user.userRole === 'admin' ? '管理员' : '普通用户' }}</p>
+      <label>昵称<input v-model.trim="nickname" required maxlength="64" autofocus /></label>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <button class="primary" :disabled="busy || !nickname">保存昵称</button>
+    </form>
+  </Modal>
 </template>
