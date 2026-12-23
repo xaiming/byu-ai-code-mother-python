@@ -91,6 +91,7 @@ onUnmounted(() => controller?.abort())
       <h1>{{ app?.appName || '应用对话' }}</h1>
       <span v-if="app" class="count">{{ types[app.codeGenType] }}</span>
       <span class="model">{{ history?.model }}</span>
+      <a :href="'#code/' + appId" class="to-code">生成代码</a>
     </div>
     <section class="conversation">
       <div ref="timeline" class="timeline">
@@ -158,6 +159,7 @@ onUnmounted(() => controller?.abort())
 .chat-head { margin: 0 0 19px; }
 h1 { font-size: 21px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .count, .model { font-size: 12px; flex-shrink: 0; }
+.to-code { font-size: 13px; color: #5945d4; flex-shrink: 0; }
 .model { margin-left: auto; color: #666987; max-width: 35%; overflow: hidden; text-overflow: ellipsis; }
 .conversation { display: flex; flex-direction: column; flex: 1; min-height: 0; background: white; border-radius: 20px; border: 1px solid #e3e4ef; }
 .timeline { flex: 1; overflow: auto; overflow-anchor: none; padding: 25px 34px; overflow-wrap: anywhere; }

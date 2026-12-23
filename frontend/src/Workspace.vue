@@ -103,6 +103,7 @@ async function save() {
           <span class="excerpt">{{ item.initPrompt }}</span>
         </button>
         <div class="card-actions">
+          <a class="code-entry" :href="'#code/' + item.id"><CodeXml :size="17" />生成代码</a>
           <a class="chat-entry" :href="'#chat/' + item.id"><MessageSquare :size="16" />进入对话</a>
           <button class="text-button" title="重命名" :aria-label="'重命名 ' + item.appName" :disabled="busy" @click="open('rename', item)">
             <Pencil :size="16" />
@@ -132,7 +133,8 @@ async function save() {
       <h3>{{ selected.appName }}</h3>
       <p class="muted">#{{ selected.id }} · {{ types[selected.codeGenType] }} · {{ new Date(selected.createdAt).toLocaleString('zh-CN') }} 创建</p>
       <p class="prompt">{{ selected.initPrompt }}</p>
-      <a class="primary" :href="'#chat/' + selected.id">进入对话</a>
+      <a class="primary" :href="'#code/' + selected.id">生成代码</a>
+      <a class="secondary" :href="'#chat/' + selected.id">进入对话</a>
       <button class="secondary" @click="open('rename', selected)">重命名</button>
     </div>
     <form v-else class="fields" @submit.prevent="save">

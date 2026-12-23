@@ -1,8 +1,8 @@
 # BYU AI Code Mother · Python
 
-[需求文档](需求文档.md) · [阶段 0 源码映射](docs/源码映射.md) · [阶段 2 用户和应用管理](docs/用户和应用管理.md) · [阶段 3 AI 模型与对话](docs/AI模型与对话.md)
+[需求文档](需求文档.md) · [阶段 0 源码映射](docs/源码映射.md) · [阶段 2 用户和应用管理](docs/用户和应用管理.md) · [阶段 3 AI 模型与对话](docs/AI模型与对话.md) · [阶段 4 AI 代码生成](docs/AI代码生成.md)
 
-当前完成阶段 3。登录后可管理自己的应用，从应用卡片进入 DeepSeek 对话，切换普通与流式回复，刷新后继续多轮对话。管理员可调整账号权限。当前阶段只提供文本对话，代码生成和工作流留在后续阶段。
+当前完成阶段 4。登录后创建应用，选择单文件 HTML、多文件或 Vue 工程。点击应用卡片上的“生成代码”，确认要求后开始生成。可实时查看文件、复制源码、继续修改和读取历史版本。“进入对话”仍支持普通与流式多轮对话。管理员可调整账号权限。
 
 ## 本地启动
 
@@ -12,7 +12,9 @@
 
 建议使用 `python -c "import secrets; print(secrets.token_urlsafe(48))"` 生成独立密钥，写入根目录 `.env` 中的 `JWT_SECRET`。未设置时后端会在启动时生成临时密钥，重启会使之前的令牌失效。多进程运行需配置相同的密钥。请勿提交 `.env` 或代码目录。
 
-使用 AI 对话时，在根目录 `.env` 增加 `DEEPSEEK_API_KEY` 并重启后端。仅在后端配置密钥。未配置时可继续使用应用管理和历史查询。模型、超时和记忆窗口见 [.env.example](.env.example)。从阶段 2 升级也需执行以下依赖安装和迁移命令。
+使用对话或生成代码时，在根目录 `.env` 增加 `DEEPSEEK_API_KEY` 并重启后端。仅在后端配置密钥。未配置时可继续使用应用管理和历史查询。模型、超时和记忆窗口见 [.env.example](.env.example)。从旧版升级也需执行以下依赖安装和迁移命令。请同时备份数据库和 `CODE_ROOT` 下的版本目录。
+
+生成请求会把应用初始需求、本次要求和最新版本源码发给配置的模型服务。请勿在这些内容中放入密钥或敏感数据。工作台只展示源码，生成的脚本不会在服务进程中运行。
 
 **终端一** 启动依赖、应用迁移并运行 FastAPI。
 
@@ -50,6 +52,11 @@ flowchart LR
   Chat -->|完整问答| DB
   Chat -->|记忆窗口和并发锁| Cache
   Chat -->|ChatOpenAI| DeepSeek
+  App -->|JWT 和所有权| Code[代码生成]
+  Code -->|按应用加锁| Cache
+  Code -->|按文件解析模型输出| DeepSeek
+  Code -->|版本与文件清单| DB
+  Code -->|完整源码| Files[(CODE_ROOT)]
   Alembic --> DB
 ```
 
@@ -61,7 +68,7 @@ flowchart LR
 
 - `backend/app/main.py` 在应用生命周期中创建连接池与会话工厂，退出时关闭。每个业务请求可通过 `get_session` 获取独立会话。依赖故障时仍可访问进程探针，避免把依赖中断误判为进程退出。
 - `backend/app/core/` 集中管理配置、数据库、异常处理与统一 JSON 响应。成功码为 0，失败保留 HTTP 状态。探测默认超时 3 秒，日志输出到控制台。
-- `backend/migrations/` 版本 0001 建立 Alembic 版本跟踪，0002 创建 users、apps 表，0003 创建 chat_history 表和会话查询索引。
+- `backend/migrations/` 版本 0001 建立 Alembic 版本跟踪，0002 创建 users、apps 表，0003 创建 chat_history 表和会话查询索引，0004 创建 code_generations 表和应用版本索引。
 - `frontend/src/api/health.ts` 同时请求两个探针。检查失败显示异常，未能取得有效结果的依赖显示未知。
 - Compose 只在回环地址发布 MySQL 13306 和 Redis 16379。MySQL 的初始化变量仅在空数据卷首次启动时生效。若调整端口，请同步检查后端配置。
 
