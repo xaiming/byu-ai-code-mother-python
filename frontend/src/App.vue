@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Activity, ArrowUpRight, LayoutGrid, LogOut, Users } from '@lucide/vue'
+import { Activity, ArrowUpRight, House, LayoutGrid, LogOut, Users } from '@lucide/vue'
 import { api, clearSession, notice, restoreSession, user, type User } from './api/client'
 import Status from './Status.vue'
 import Login from './Login.vue'
 import Workspace from './Workspace.vue'
 import Members from './Members.vue'
+import AppManagement from './AppManagement.vue'
 import Modal from './Modal.vue'
 import Project from './Project.vue'
 
@@ -63,7 +64,8 @@ async function saveProfile() {
     <div class="topbar">
       <a class="brand" href="#"><img src="/mark.svg" width="34" alt="" />BYU Code Mother</a>
       <nav>
-        <a href="#" :class="{ active: !route || chatId }"><LayoutGrid :size="16" />我的应用</a>
+        <a href="#" :class="{ active: !route || chatId }"><House :size="16" />首页</a>
+        <a v-if="user" href="#apps" :class="{ active: route === '#apps' }"><LayoutGrid :size="16" />应用管理</a>
         <a v-if="user?.userRole === 'admin'" href="#users" :class="{ active: route === '#users' }">
           <Users :size="16" />用户管理
         </a>
@@ -83,6 +85,7 @@ async function saveProfile() {
   <Status v-if="route === '#status'" />
   <main v-else-if="initializing" class="muted">正在恢复登录状态…</main>
   <Login v-else-if="!user" />
+  <AppManagement v-else-if="route === '#apps'" :key="user.id" :admin="user.userRole === 'admin'" />
   <Members v-else-if="route === '#users' && user.userRole === 'admin'" />
   <Project v-else-if="chatId" :key="user.id + '/' + chatId" :app-id="chatId"
     :auto-start="newAppId === chatId" @started="newAppId = undefined" />

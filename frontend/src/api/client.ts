@@ -9,14 +9,18 @@ export interface User {
 }
 
 export const types = { html: '单文件 HTML', multi_file: '多文件', vue_project: 'Vue 工程' }
-export interface Application {
+export interface AppSummary {
   id: number
-  userId: number
   appName: string
-  initPrompt: string
+  priority: number
+  cover: string | null
   codeGenType: keyof typeof types
   createdAt: string
   updatedAt: string
+}
+export interface Application extends AppSummary {
+  userId: number
+  initPrompt: string
 }
 export interface Page<T> { items: T[], total: number }
 

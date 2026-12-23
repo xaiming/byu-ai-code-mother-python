@@ -50,7 +50,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings or Settings()
     register_handlers(app)
-    for router in (health.router, users.router, apps.router, chat.router, code.router):
+    for router in (
+        health.router,
+        users.router,
+        apps.router,
+        apps.admin_router,
+        chat.router,
+        code.router,
+    ):
         app.include_router(router, prefix="/api")
     return app
 

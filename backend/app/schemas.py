@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from pydantic import (
+    AnyHttpUrl,
     BaseModel,
     ConfigDict,
     Field,
@@ -77,6 +78,41 @@ class AppRename(Input):
     app_name: Name
 
 
+class AdminAppUpdate(Input):
+    app_name: Name | None = None
+    cover: AnyHttpUrl | None = None
+    priority: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+
+    @model_validator(mode="after")
+    def valid_patch(self):
+        fields = self.model_fields_set
+        if not fields or any(getattr(self, key) is None for key in fields - {"cover"}):
+            raise ValueError("至少提供一项有效修改")
+        if self.cover and (
+            len(str(self.cover)) > 2048 or self.cover.username or self.cover.password
+        ):
+            raise ValueError("封面地址无效")
+        return self
+
+
+class AppFilter(Input):
+    q: str = Field(default="", max_length=128)
+    code_gen_type: CodeType | None = None
+    page: int = Field(default=1, ge=1, le=1000000)
+    size: int = Field(default=12, ge=1, le=50)
+    sort: Literal["id", "updatedAt", "appName", "priority"] = "id"
+    order: Literal["asc", "desc"] = "desc"
+
+
+class AdminAppFilter(AppFilter):
+    id: int | None = Field(default=None, gt=0, le=2**63 - 1)
+    user_id: int | None = Field(default=None, gt=0, le=2**63 - 1)
+    priority: int | None = Field(default=None, ge=0, le=2147483647)
+    deleted: bool = False
+    init_prompt: str = Field(default="", max_length=256)
+    cover: str = Field(default="", max_length=256)
+
+
 class View(BaseModel):
     model_config = ConfigDict(
         alias_generator=to_camel, from_attributes=True, populate_by_name=True
@@ -98,11 +134,11 @@ class LoginView(View):
     user: UserView
 
 
-class AppView(View):
+class AppSummary(View):
     id: int
-    user_id: int
     app_name: str
-    init_prompt: str
+    cover: str | None
+    priority: int
     code_gen_type: CodeType
     created_at: datetime
     updated_at: datetime
@@ -111,6 +147,20 @@ class AppView(View):
     @classmethod
     def mark_utc(cls, value: datetime) -> datetime:
         return value.replace(tzinfo=UTC)
+
+
+class AppView(AppSummary):
+    user_id: int
+    init_prompt: str
+
+
+class AdminAppView(AppView):
+    deleted_at: datetime | None
+
+    @field_validator("deleted_at")
+    @classmethod
+    def deleted_utc(cls, value: datetime | None) -> datetime | None:
+        return value.replace(tzinfo=UTC) if value else None
 
 
 class Page[T](View):

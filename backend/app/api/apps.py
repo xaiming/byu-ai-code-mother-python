@@ -2,18 +2,36 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from sqlalchemy import func
+from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from app.ai.routing import route_mode
-from app.core.auth import CurrentUser, Session, unauthorized
+from app.core.auth import Admin, CurrentUser, Session, unauthorized
 from app.core.responses import Result
 from app.models import Application, User, utc_now
-from app.schemas import AppCreate, AppRename, AppView, Page
-from app.services.apps import find_owned, owned_apps
+from app.schemas import (
+    AdminAppFilter,
+    AdminAppUpdate,
+    AdminAppView,
+    AppCreate,
+    AppFilter,
+    AppRename,
+    AppSummary,
+    AppView,
+    Page,
+)
+from app.services.apps import (
+    FEATURED_PRIORITY,
+    admin_apps,
+    app_page,
+    find_managed,
+    find_owned,
+    owned_apps,
+)
 from app.services.workspaces import archive_directory, create_directory
 
 router = APIRouter(prefix="/apps", tags=["我的应用"])
+admin_router = APIRouter(prefix="/admin/apps", tags=["应用管理"])
 logger = logging.getLogger(__name__)
 
 
@@ -59,18 +77,19 @@ async def create_app(
 async def list_apps(
     user: CurrentUser,
     session: Session,
-    page: Annotated[int, Query(ge=1, le=1000000)] = 1,
-    size: Annotated[int, Query(ge=1, le=50)] = 12,
-    q: Annotated[str, Query(max_length=128)] = "",
+    filters: Annotated[AppFilter, Query()],
 ) -> Result[Page[AppView]]:
-    query = owned_apps(user.id)
-    if q.strip():
-        query = query.where(Application.app_name.contains(q.strip(), autoescape=True))
-    total = await session.scalar(query.with_only_columns(func.count(Application.id)))
-    rows = await session.scalars(
-        query.order_by(Application.id.desc()).offset((page - 1) * size).limit(size)
+    return Result(data=await app_page(session, owned_apps(user.id), filters, AppView))
+
+
+@router.get("/featured")
+async def featured(
+    user: CurrentUser, session: Session, filters: Annotated[AppFilter, Query()]
+) -> Result[Page[AppSummary]]:
+    query = select(Application).where(
+        Application.deleted_at.is_(None), Application.priority == FEATURED_PRIORITY
     )
-    return Result(data=Page[AppView](items=list(rows), total=total))
+    return Result(data=await app_page(session, query, filters, AppSummary))
 
 
 @router.get("/{app_id}")
@@ -94,6 +113,46 @@ async def delete_app(
     app_id: int, request: Request, user: CurrentUser, session: Session
 ) -> Result[bool]:
     app = await find_owned(session, user.id, app_id, lock=True)
+    return await archive(app, request, session)
+
+
+@admin_router.get("")
+async def list_managed(
+    admin: Admin, session: Session, filters: Annotated[AdminAppFilter, Query()]
+) -> Result[Page[AdminAppView]]:
+    return Result(
+        data=await app_page(session, admin_apps(filters), filters, AdminAppView)
+    )
+
+
+@admin_router.get("/{app_id}")
+async def managed_detail(
+    app_id: int, admin: Admin, session: Session
+) -> Result[AdminAppView]:
+    return Result(data=AdminAppView.model_validate(await find_managed(session, app_id)))
+
+
+@admin_router.patch("/{app_id}")
+async def update_managed(
+    app_id: int, body: AdminAppUpdate, admin: Admin, session: Session
+) -> Result[AdminAppView]:
+    app = await find_managed(session, app_id, lock=True)
+    for key, value in body.model_dump(mode="json", exclude_unset=True).items():
+        setattr(app, key, value)
+    await session.commit()
+    return Result(data=AdminAppView.model_validate(app))
+
+
+@admin_router.delete("/{app_id}")
+async def delete_managed(
+    app_id: int, request: Request, admin: Admin, session: Session
+) -> Result[bool]:
+    return await archive(
+        await find_managed(session, app_id, lock=True), request, session
+    )
+
+
+async def archive(app: Application, request: Request, session: Session) -> Result[bool]:
     app.deleted_at = utc_now()
     await session.flush()
     try:

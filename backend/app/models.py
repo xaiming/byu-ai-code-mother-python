@@ -29,11 +29,16 @@ class User(Base):
 
 class Application(Base):
     __tablename__ = "apps"
-    __table_args__ = (Index("ix_apps_owner_active", "user_id", "deleted_at", "id"),)
+    __table_args__ = (
+        Index("ix_apps_owner_active", "user_id", "deleted_at", "id"),
+        Index("ix_apps_featured", "priority", "deleted_at", "id"),
+    )
 
     id: Mapped[int] = mapped_column(ID, primary_key=True)
     user_id: Mapped[int] = mapped_column(ID, ForeignKey("users.id"))
     app_name: Mapped[str] = mapped_column(String(128))
+    cover: Mapped[str | None] = mapped_column(String(2048))
+    priority: Mapped[int] = mapped_column(default=0, server_default="0")
     init_prompt: Mapped[str] = mapped_column(Text)
     code_gen_type: Mapped[str] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(default=utc_now)

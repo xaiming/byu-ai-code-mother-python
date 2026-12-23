@@ -36,7 +36,9 @@ npm run dev
 
 访问 [应用工作台](http://127.0.0.1:5173/)、[服务状态](http://127.0.0.1:5173/#status) 和 [API 文档](http://127.0.0.1:8000/api/docs)。Vite 代理 `/api` 到本机 8000 端口，其他地址可在启动 Vite 前设置 `$env:API_TARGET`。前后端分别用 Ctrl+C 停止，在根目录运行 `docker compose stop` 可停止依赖并保留数据。
 
-所有新账号均为普通用户。要设立首位管理员，先注册并核实账号归属，再在 `backend` 目录运行 `uv run python -m app.promote 账号名`。重新登录后可见“用户管理”。
+登录后打开[应用管理](http://127.0.0.1:5173/#apps)，可以搜索、查看、重命名和删除自己的应用，也可以分页浏览精选应用。管理员可在“全部应用”里编辑名称、封面及优先级，设置精选并查看已删除记录。
+
+所有新账号均为普通用户。要设立首位管理员，先注册并核实账号归属，再在 `backend` 目录运行 `uv run python -m app.promote 账号名`。重新登录后可见“用户管理”和“全部应用”。
 
 ## 请求流程与边界
 
@@ -68,7 +70,7 @@ flowchart LR
 
 - `backend/app/main.py` 在应用生命周期中创建连接池与会话工厂，退出时关闭。每个业务请求可通过 `get_session` 获取独立会话。依赖故障时仍可访问进程探针，避免把依赖中断误判为进程退出。
 - `backend/app/core/` 集中管理配置、数据库、异常处理与统一 JSON 响应。成功码为 0，失败保留 HTTP 状态。探测默认超时 3 秒，日志输出到控制台。
-- `backend/migrations/` 版本 0001 建立 Alembic 版本跟踪，0002 创建 users、apps 表，0003 创建 chat_history 表和会话查询索引，0004 创建 code_generations 表和应用版本索引。
+- `backend/migrations/` 版本 0001 建立 Alembic 版本跟踪，0002 创建 users、apps 表，0003 创建 chat_history 表和会话查询索引，0004 创建 code_generations 表和应用版本索引，0005 增加应用封面、优先级及精选索引。
 - `frontend/src/api/health.ts` 同时请求两个探针。检查失败显示异常，未能取得有效结果的依赖显示未知。
 - Compose 只在回环地址发布 MySQL 13306 和 Redis 16379。MySQL 的初始化变量仅在空数据卷首次启动时生效。若调整端口，请同步检查后端配置。
 
