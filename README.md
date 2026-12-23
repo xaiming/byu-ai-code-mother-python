@@ -1,0 +1,83 @@
+# BYU AI Code Mother · Python
+
+[需求文档](需求文档.md) · [阶段 0 源码映射](docs/源码映射.md)
+
+当前完成阶段 1 后端基础设施和 Vue 3 联调页。页面显示 FastAPI、MySQL 和 Redis 的实际可用性与响应时间，支持手动检测、自动检测和展开详情。用户、应用、模型调用、SSE 及工作流按后续阶段实施。启动无需模型密钥。
+
+## 本地启动
+
+需要 Python 3.12+、uv、Node.js 20.19+（22 系列请用 22.12+）、npm 和已运行的 Docker Compose v2。以下命令从仓库根目录执行，示例使用 PowerShell。
+
+默认配置仅用于本机开发。可按需复制根目录的 `.env.example` 为 `.env`，由 Compose 与后端共同读取。已有外部 MySQL / Redis 时，填写实际参数、确保目标数据库已创建并跳过 Compose 命令。请使用单独的开发数据库。
+
+**终端一** 启动依赖、应用迁移并运行 FastAPI。
+
+```powershell
+docker compose up -d --wait
+cd backend
+uv sync --locked
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+**终端二** 安装前端锁定依赖并启动 Vite。
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+访问 [服务状态](http://127.0.0.1:5173/) 和 [API 文档](http://127.0.0.1:8000/api/docs)。Vite 代理 `/api` 到本机 8000 端口，其他地址可在启动 Vite 前设置 `$env:API_TARGET`。前后端分别用 Ctrl+C 停止，在根目录运行 `docker compose stop` 可停止依赖并保留数据。
+
+## 请求流程与边界
+
+```mermaid
+flowchart LR
+  UI[Vue 3 + TypeScript] -->|/api| Vite[Vite 代理]
+  Vite --> App[FastAPI]
+  App --> Live[进程存活]
+  App --> Ready[并发就绪检查]
+  Ready -->|SELECT 1| DB[(MySQL 8.4)]
+  Ready -->|PING| Cache[(Redis 7.4)]
+  Alembic --> DB
+```
+
+| 地址 | 用途 |
+| --- | --- |
+| `GET /api/health/` | 兼容 Java，返回纯文本 healthy。页面计时包含浏览器到接口的往返。 |
+| `GET /api/health/ready` | 两个依赖均正常返回 200，超时或失败返回 503。data 中保留每项 ok 和后端测得的 latency_ms。 |
+| `GET /api/openapi.json` | OpenAPI 接口定义。 |
+
+- `backend/app/main.py` 在应用生命周期中创建连接池与会话工厂，退出时关闭。每个业务请求可通过 `get_session` 获取独立会话。依赖故障时仍可访问进程探针，避免把依赖中断误判为进程退出。
+- `backend/app/core/` 集中管理配置、数据库、异常处理与统一 JSON 响应。成功码为 0，失败保留 HTTP 状态。探测默认超时 3 秒，日志输出到控制台。
+- `backend/migrations/` 版本 0001 只建立 Alembic 版本跟踪。后续新增 ORM 模型应在迁移环境中加载到 Base.metadata，再生成、审查并执行迁移。
+- `frontend/src/api/health.ts` 同时请求两个探针。检查失败显示异常，未能取得有效结果的依赖显示未知。
+- Compose 只在回环地址发布 MySQL 13306 和 Redis 16379。MySQL 的初始化变量仅在空数据卷首次启动时生效。若调整端口，请同步检查后端配置。
+
+## 验收
+
+```powershell
+# backend 目录，默认跳过实际依赖测试
+uv run pytest -q
+uv run ruff check .
+uv run ruff format --check .
+
+# 启动依赖后
+$env:RUN_INTEGRATION = "1"
+uv run pytest -q
+uv run alembic check
+Remove-Item Env:RUN_INTEGRATION
+
+# frontend 目录
+npm test
+npm run build
+```
+
+验收标准为迁移无差异、全部测试通过、Vue 类型检查与生产构建通过、页面显示 3 项可用。可在仓库根目录执行 `docker compose stop redis`，点击“立即检测”确认只有 Redis 显示异常，随后用 `docker compose start redis` 恢复并复测。
+
+## 阶段复盘
+
+面试时可结合本项目解释三个设计选择。进程存活和依赖就绪用于不同的故障判断。连接池在应用内共享，会话按请求分配以隔离事务。并发探测分别处理超时，保留可用服务结果，使故障定位更直接。
+
+实现参考 [FastAPI 生命周期](https://fastapi.tiangolo.com/advanced/events/)、[Pydantic Settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/)、[SQLAlchemy asyncio](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html)、[Alembic 异步迁移](https://alembic.sqlalchemy.org/en/latest/cookbook.html#using-asyncio-with-alembic)、[redis-py asyncio](https://redis.readthedocs.io/en/stable/examples/asyncio_examples.html)、[Vue 快速上手](https://cn.vuejs.org/guide/quick-start.html) 和 [Vite 代理](https://vite.dev/config/server-options.html#server-proxy)。
