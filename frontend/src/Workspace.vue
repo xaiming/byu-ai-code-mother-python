@@ -182,4 +182,7 @@ async function save() {
     </form>
   </Modal>
 </template>
-<style scoped src="./home.css"></style>
+
+<style scoped>
+@import './home.css';
+</style>
