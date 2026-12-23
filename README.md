@@ -1,8 +1,8 @@
 # BYU AI Code Mother · Python
 
-[需求文档](需求文档.md) · [阶段 0 源码映射](docs/源码映射.md) · [阶段 2 用户和应用管理](docs/用户和应用管理.md)
+[需求文档](需求文档.md) · [阶段 0 源码映射](docs/源码映射.md) · [阶段 2 用户和应用管理](docs/用户和应用管理.md) · [阶段 3 AI 模型与对话](docs/AI模型与对话.md)
 
-当前完成阶段 2。注册后可登录工作台，创建、查询、重命名和删除自己的应用，管理员可调整账号权限。项目类型由用户选择，创建应用会准备独立的空代码目录。模型调用、代码生成、SSE 及工作流留在后续阶段，启动无需模型密钥。
+当前完成阶段 3。登录后可管理自己的应用，从应用卡片进入 DeepSeek 对话，切换普通与流式回复，刷新后继续多轮对话。管理员可调整账号权限。当前阶段只提供文本对话，代码生成和工作流留在后续阶段。
 
 ## 本地启动
 
@@ -11,6 +11,8 @@
 默认配置仅用于本机开发。可按需复制根目录的 `.env.example` 为 `.env`，由 Compose 与后端共同读取。已有外部 MySQL / Redis 时，填写实际参数、确保目标数据库已创建并跳过 Compose 命令。请使用单独的开发数据库。
 
 建议使用 `python -c "import secrets; print(secrets.token_urlsafe(48))"` 生成独立密钥，写入根目录 `.env` 中的 `JWT_SECRET`。未设置时后端会在启动时生成临时密钥，重启会使之前的令牌失效。多进程运行需配置相同的密钥。请勿提交 `.env` 或代码目录。
+
+使用 AI 对话时，在根目录 `.env` 增加 `DEEPSEEK_API_KEY` 并重启后端。仅在后端配置密钥。未配置时可继续使用应用管理和历史查询。模型、超时和记忆窗口见 [.env.example](.env.example)。从阶段 2 升级也需执行以下依赖安装和迁移命令。
 
 **终端一** 启动依赖、应用迁移并运行 FastAPI。
 
@@ -44,6 +46,10 @@ flowchart LR
   App --> Ready[并发就绪检查]
   Ready -->|SELECT 1| DB[(MySQL 8.4)]
   Ready -->|PING| Cache[(Redis 7.4)]
+  App -->|JWT 和所有权| Chat[应用对话]
+  Chat -->|完整问答| DB
+  Chat -->|记忆窗口和并发锁| Cache
+  Chat -->|ChatOpenAI| DeepSeek
   Alembic --> DB
 ```
 
@@ -55,7 +61,7 @@ flowchart LR
 
 - `backend/app/main.py` 在应用生命周期中创建连接池与会话工厂，退出时关闭。每个业务请求可通过 `get_session` 获取独立会话。依赖故障时仍可访问进程探针，避免把依赖中断误判为进程退出。
 - `backend/app/core/` 集中管理配置、数据库、异常处理与统一 JSON 响应。成功码为 0，失败保留 HTTP 状态。探测默认超时 3 秒，日志输出到控制台。
-- `backend/migrations/` 版本 0001 建立 Alembic 版本跟踪，0002 创建 users、apps 表、外键及索引。已有阶段 1 环境也要执行 `uv run alembic upgrade head`。
+- `backend/migrations/` 版本 0001 建立 Alembic 版本跟踪，0002 创建 users、apps 表，0003 创建 chat_history 表和会话查询索引。
 - `frontend/src/api/health.ts` 同时请求两个探针。检查失败显示异常，未能取得有效结果的依赖显示未知。
 - Compose 只在回环地址发布 MySQL 13306 和 Redis 16379。MySQL 的初始化变量仅在空数据卷首次启动时生效。若调整端口，请同步检查后端配置。
 
@@ -78,7 +84,7 @@ npm test
 npm run build
 ```
 
-验收标准为迁移无差异、含集成测试的后端套件和前端测试通过、Vue 类型检查与生产构建通过、服务状态页显示 3 项可用。阶段 2 的业务测试默认使用隔离的 SQLite，开启集成测试后还会在 MySQL 的可回滚事务中验证双用户 CRUD。
+验收标准为迁移无差异、含集成测试的后端套件和前端测试通过、Vue 类型检查与生产构建通过、服务状态页显示 3 项可用。默认测试使用隔离的 SQLite 和模拟 Redis。开启集成测试后使用真实 MySQL 事务和 Redis，通过本机 Chat Completions 测试服务验证模型调用、SSE 和应用重启恢复。测试不消耗 DeepSeek 额度。
 
 ## 阶段复盘
 

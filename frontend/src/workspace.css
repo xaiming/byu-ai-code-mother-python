@@ -24,7 +24,7 @@ nav .active, .text-button:hover, .switch-page button { color: #5945d4; }
   border-radius: 9px;
 }
 .primary { background: #6552e4; color: white; }
-.primary:hover { background: #5140c9; }
+.primary:hover { background: #5140c9; color: white; }
 .secondary { border: 1px solid #dfe2eb; background: #fff; }
 .secondary:hover, .text-button:hover { background: #f1efff; }
 .text-button { padding: 7px; font-size: 14px; color: #737b92; border-radius: 7px; }
@@ -121,7 +121,9 @@ input::placeholder, textarea::placeholder { color: #878da1; }
   overflow: hidden;
 }
 .card-actions { margin-top: 20px; border-top: 1px solid #eeeff4; padding-top: 12px; gap: 6px; }
-.card-actions time { font-size: 12px; color: #71778b; margin-right: auto; }
+.chat-entry { font-weight: 500; color: #604bcc; margin-right: auto; }
+.card-meta { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
+.card-meta time { font-size: 12px; color: #71778b; }
 .pagination { justify-content: center; gap: 25px; margin-top: 26px; color: #6653db; font-size: 14px; }
 dialog {
   width: min(92%, 480px);

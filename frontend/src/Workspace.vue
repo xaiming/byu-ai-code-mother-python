@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { Boxes, CodeXml, Files, FolderPlus, Pencil, Plus, Search, Trash2 } from '@lucide/vue'
+import { Boxes, CodeXml, Files, FolderPlus, MessageSquare, Pencil, Plus, Search, Trash2 } from '@lucide/vue'
 import { api, types, type Application, type Page } from './api/client'
 import Modal from './Modal.vue'
 
@@ -93,14 +93,17 @@ async function save() {
     <div v-if="result.items.length" class="cards">
       <article v-for="item in result.items" :key="item.id" class="app-card">
         <button class="card-main" :disabled="busy" @click="view(item.id)">
-          <span :class="['app-type', item.codeGenType]">
-            <component :is="icons[item.codeGenType]" :size="18" />{{ types[item.codeGenType] }}
+          <span class="card-meta">
+            <span :class="['app-type', item.codeGenType]">
+              <component :is="icons[item.codeGenType]" :size="18" />{{ types[item.codeGenType] }}
+            </span>
+            <time :datetime="item.updatedAt">{{ new Date(item.updatedAt).toLocaleDateString('zh-CN') }} 更新</time>
           </span>
           <strong>{{ item.appName }}</strong>
           <span class="excerpt">{{ item.initPrompt }}</span>
         </button>
         <div class="card-actions">
-          <time :datetime="item.updatedAt">{{ new Date(item.updatedAt).toLocaleDateString('zh-CN') }} 更新</time>
+          <a class="chat-entry" :href="'#chat/' + item.id"><MessageSquare :size="16" />进入对话</a>
           <button class="text-button" title="重命名" :aria-label="'重命名 ' + item.appName" :disabled="busy" @click="open('rename', item)">
             <Pencil :size="16" />
           </button>
@@ -129,6 +132,7 @@ async function save() {
       <h3>{{ selected.appName }}</h3>
       <p class="muted">#{{ selected.id }} · {{ types[selected.codeGenType] }} · {{ new Date(selected.createdAt).toLocaleString('zh-CN') }} 创建</p>
       <p class="prompt">{{ selected.initPrompt }}</p>
+      <a class="primary" :href="'#chat/' + selected.id">进入对话</a>
       <button class="secondary" @click="open('rename', selected)">重命名</button>
     </div>
     <form v-else class="fields" @submit.prevent="save">

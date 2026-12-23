@@ -30,21 +30,30 @@ export function clearSession(message = '') {
   notice.value = message
 }
 
-export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function request(path: string, method: string, body?: unknown, signal = AbortSignal.timeout(15000)) {
   const token = sessionStorage.getItem(sessionKey)
   const headers = new Headers()
   if (token) headers.set('Authorization', 'Bearer ' + token)
   if (body) headers.set('Content-Type', 'application/json')
   const response = await fetch('/api' + path, {
     method, headers, body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(15000), cache: 'no-store',
+    signal, cache: 'no-store',
   }).catch(() => { throw new Error('无法连接服务器，请稍后再试') })
 
   if (response.status === 401 && token && sessionStorage.getItem(sessionKey) === token) {
     clearSession('登录已失效，请重新登录')
   }
+  if (!response.ok) {
+    const error = await response.json().catch(() => null)
+    throw new Error(error?.message || '请求失败，请检查服务状态')
+  }
+  return response
+}
+
+export async function api<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await request(path, method, body, signal)
   const result = await response.json().catch(() => null)
-  if (!response.ok || result?.code !== 0) {
+  if (result?.code !== 0) {
     throw new Error(result?.message || '请求失败，请检查服务状态')
   }
   return result.data
