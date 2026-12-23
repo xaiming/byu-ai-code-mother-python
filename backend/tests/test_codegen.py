@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 from fakeredis.aioredis import FakeRedis
-from langchain_core.messages import AIMessageChunk
+from langchain_core.messages import AIMessage, AIMessageChunk
 from sqlalchemy import select
 
 from app.ai.code_parser import FileStream, InvalidProject, check_path, validate_project
@@ -149,6 +149,20 @@ def test_project_limits():
     too_many = VUE | {f"src/{i}.js": "export {}" for i in range(23)}
     with pytest.raises(InvalidProject):
         validate_project("vue_project", too_many)
+
+
+def test_fragmented_answer_marker():
+    parser = FileStream("multi_file")
+    events = []
+    for char in " \n【仅回答】可以。\n建议用蓝色。":
+        events.extend(parser.feed(char))
+    events.extend(parser.finish())
+    assert all(event["event"] == "answer_delta" for event in events)
+    assert (
+        "".join(event["text"] for event in events)
+        == parser.answer()
+        == "可以。\n建议用蓝色。"
+    )
 
 
 class CodeModel:
@@ -342,3 +356,57 @@ async def test_write_error_rolls_back(app, client, owner, model, monkeypatch):
 async def test_generation_unconfigured(client, owner):
     path = await new_app(client)
     assert (await client.post(path + "/generate", json={})).status_code == 503
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "reply,mode",
+    [
+        ("HTML", "html"),
+        (" MULTI_FILE\n", "multi_file"),
+        ("VUE_PROJECT", "vue_project"),
+        ("unexpected", "multi_file"),
+        (None, "multi_file"),
+    ],
+)
+async def test_auto_route(client, app, owner, reply, mode):
+    class Router:
+        async def ainvoke(self, messages):
+            assert "代码生成方案路由器" in messages[0].content
+            assert messages[1].content == "多个页面的旅行手册"
+            return AIMessage(content=reply, response_metadata={"finish_reason": "stop"})
+
+    app.state.chat_model = Router() if reply else None
+    response = await client.post(
+        "apps", json={"initPrompt": "多个页面的旅行手册", "codeGenType": "auto"}
+    )
+    assert response.status_code == 201
+    assert response.json()["data"]["codeGenType"] == mode
+
+
+@pytest.mark.anyio
+async def test_one_conversation_for_code_and_answers(client, owner, model):
+    path = await new_app(client)
+    history = path.removesuffix("/code") + "/chat/history"
+    await run(client, path, {"message": "做一个旅行网站"})
+    model.raw = "建议使用蓝色。"
+    await run(client, path, {"message": "选什么颜色？"})
+    model.raw = SAMPLES["html"][0]
+    await run(client, path, {"message": "按你的建议改"})
+    turns = (await client.get(history)).json()["data"]["items"]
+    assert [t["question"] for t in turns] == [
+        "做一个旅行网站",
+        "选什么颜色？",
+        "按你的建议改",
+    ]
+    assert "版本 #1" in turns[0]["answer"]
+    assert turns[1]["answer"] == "建议使用蓝色。"
+    assert "版本 #2" in turns[2]["answer"]
+    assert (
+        json.loads(model.calls[-1][1].content)["最近对话"][-1]["助手"]
+        == "建议使用蓝色。"
+    )
+    assert (await client.get(path + "/versions")).json()["data"]["total"] == 2
+    model.finish = "length"
+    await run(client, path)
+    assert (await client.get(history)).json()["data"]["items"] == turns

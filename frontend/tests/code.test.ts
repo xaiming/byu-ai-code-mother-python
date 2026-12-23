@@ -46,9 +46,12 @@ it('rejects mismatches, unfinished files and service errors', async () => {
 })
 
 it('preserves text answers and creates no files', async () => {
-  mockStream(['done', { version: null, answer: '这是首页' }])
+  mockStream(['answer_delta', { text: '这是' }], ['answer_delta', { text: '首页' }],
+    ['done', { version: null, answer: '这是首页' }])
   const callback = vi.fn()
-  const result = await generateCode(1, '解释', 1, signal, callback, callback)
+  const answer: string[] = []
+  const result = await generateCode(1, '解释', 1, signal, callback, callback, text => answer.push(text))
+  expect(answer.join('')).toBe(result.answer)
   expect(result.version).toBeNull()
   expect(result.answer).toBe('这是首页')
   expect(callback).not.toHaveBeenCalled()

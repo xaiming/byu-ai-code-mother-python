@@ -7,18 +7,22 @@ import Login from './Login.vue'
 import Workspace from './Workspace.vue'
 import Members from './Members.vue'
 import Modal from './Modal.vue'
-import Chat from './Chat.vue'
 import Project from './Project.vue'
 
 const route = ref(location.hash)
-const chatId = computed(() => Number(route.value.match(/^#chat\/(\d+)$/)?.[1]))
-const codeId = computed(() => Number(route.value.match(/^#code\/(\d+)$/)?.[1]))
+const chatId = computed(() => Number(route.value.match(/^#(?:chat|code)\/(\d+)$/)?.[1]))
+const newAppId = ref<number>()
+function start(id: number) {
+  newAppId.value = id
+  location.hash = 'chat/' + id
+}
 const initializing = ref(true)
 const editing = ref(false)
 const nickname = ref('')
 const error = ref('')
 const busy = ref(false)
 watch(() => user.value?.id, () => {
+  newAppId.value = undefined
   editing.value = false
   nickname.value = error.value = ''
 })
@@ -59,7 +63,7 @@ async function saveProfile() {
     <div class="topbar">
       <a class="brand" href="#"><img src="/mark.svg" width="34" alt="" />BYU Code Mother</a>
       <nav>
-        <a href="#" :class="{ active: !route || chatId || codeId }"><LayoutGrid :size="16" />我的应用</a>
+        <a href="#" :class="{ active: !route || chatId }"><LayoutGrid :size="16" />我的应用</a>
         <a v-if="user?.userRole === 'admin'" href="#users" :class="{ active: route === '#users' }">
           <Users :size="16" />用户管理
         </a>
@@ -80,9 +84,9 @@ async function saveProfile() {
   <main v-else-if="initializing" class="muted">正在恢复登录状态…</main>
   <Login v-else-if="!user" />
   <Members v-else-if="route === '#users' && user.userRole === 'admin'" />
-  <Chat v-else-if="chatId" :key="user.id + '/' + chatId" :app-id="chatId" />
-  <Project v-else-if="codeId" :key="'code/' + user.id + '/' + codeId" :app-id="codeId" />
-  <Workspace v-else :key="user.id" />
+  <Project v-else-if="chatId" :key="user.id + '/' + chatId" :app-id="chatId"
+    :auto-start="newAppId === chatId" @started="newAppId = undefined" />
+  <Workspace v-else :key="user.id" @created="start" />
 
   <Modal v-if="editing && user" title="个人资料" :busy="busy" @close="editing = false">
     <form class="fields" @submit.prevent="saveProfile">

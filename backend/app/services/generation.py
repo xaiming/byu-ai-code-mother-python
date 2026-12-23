@@ -16,7 +16,7 @@ from app.ai.memory import Conversation
 from app.ai.models import generate
 from app.core.auth import unauthorized
 from app.core.config import Settings
-from app.models import Application, Generation, User
+from app.models import Application, ChatTurn, Generation, User
 from app.schemas import GenerateInput, VersionView
 from app.services.apps import find_owned
 from app.services.code_files import manifest, read_version, write_version
@@ -66,8 +66,13 @@ class Generator:
     model: ChatOpenAI
 
     async def save(
-        self, instruction: str, files: dict[str, str], previous: int | None
-    ) -> VersionView:
+        self,
+        instruction: str,
+        files: dict[str, str],
+        previous: int | None,
+        previous_turn: int | None,
+        answer: str | None,
+    ) -> VersionView | None:
         async with self.sessions.begin() as db:
             app = await find_owned(db, self.app.user_id, self.app.id, lock=True)
             user = await db.get(User, app.user_id)
@@ -80,6 +85,18 @@ class Generator:
             current = await latest(db, app)
             if (current.id if current else None) != previous:
                 raise HTTPException(409, "应用已有更新，请重新加载")
+            if await Conversation(app.user_id, app.id).latest_id(db) != previous_turn:
+                raise HTTPException(409, "对话已更新，请重新加载")
+            turn = ChatTurn(
+                user_id=app.user_id,
+                app_id=app.id,
+                model=self.settings.deepseek_model,
+                question=instruction,
+                answer=answer or "",
+            )
+            db.add(turn)
+            if answer is not None:
+                return None
             row = Generation(
                 app_id=app.id,
                 user_id=app.user_id,
@@ -89,6 +106,11 @@ class Generator:
                 manifest=manifest(files),
             )
             db.add(row)
+            await db.flush()
+            action = "更新" if previous else "生成"
+            turn.answer = (
+                f"已{action}网站，共 {len(files)} 个文件。已保存版本 #{row.id}。"
+            )
             await db.flush()
             await run_in_threadpool(
                 write_version, self.settings.workspace_root, app, row, files
@@ -104,6 +126,9 @@ class Generator:
         async with conversation.exclusive(self.redis, timeout):
             async with self.sessions() as db:
                 row = await latest(db, app)
+                history = await conversation.load(
+                    db, self.redis, self.settings.chat_memory_turns
+                )
             previous = row.id if row else None
             if (
                 "base_version" in body.model_fields_set
@@ -112,7 +137,9 @@ class Generator:
                 raise HTTPException(409, "代码已更新，请刷新后重试")
             original = await sources(self.settings, app, row)
             instruction = body.message or app.init_prompt
-            context = code_messages(mode, app.init_prompt, instruction, original)
+            context = code_messages(
+                mode, app.init_prompt, instruction, original, history
+            )
             parser = FileStream(mode)
             yield {"event": "start", "mode": mode, "baseVersion": previous}
             async with aclosing(generate(self.model, context, True, timeout)) as output:
@@ -122,14 +149,21 @@ class Generator:
             for event in parser.finish():
                 yield event
             answer = parser.answer()
-            if answer is not None:
-                yield {"event": "done", "version": None, "answer": answer}
-                return
             files = original | parser.files if mode == "vue_project" else parser.files
-            validate_project(mode, files)
+            if answer is None:
+                validate_project(mode, files)
             # Once the full project is validated, finish publication on disconnect.
             with anyio.CancelScope(shield=True):
-                version = await self.save(instruction, files, previous)
+                version = await self.save(
+                    instruction,
+                    files,
+                    previous,
+                    history[-1].id if history else None,
+                    answer,
+                )
+        if version is None:
+            yield {"event": "done", "version": None, "answer": answer}
+            return
         yield {
             "event": "done",
             "version": version.model_dump(mode="json", by_alias=True),

@@ -5,9 +5,10 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import func
 from starlette.concurrency import run_in_threadpool
 
-from app.core.auth import CurrentUser, Session
+from app.ai.routing import route_mode
+from app.core.auth import CurrentUser, Session, unauthorized
 from app.core.responses import Result
-from app.models import Application, utc_now
+from app.models import Application, User, utc_now
 from app.schemas import AppCreate, AppRename, AppView, Page
 from app.services.apps import find_owned, owned_apps
 from app.services.workspaces import archive_directory, create_directory
@@ -20,11 +21,19 @@ logger = logging.getLogger(__name__)
 async def create_app(
     body: AppCreate, request: Request, user: CurrentUser, session: Session
 ) -> Result[AppView]:
+    mode = body.code_gen_type
+    if mode == "auto":
+        uid, token_version = user.id, user.token_version
+        await session.close()
+        mode = await route_mode(request.app.state.chat_model, body.init_prompt)
+        user = await session.get(User, uid)
+        if not user or not user.is_active or user.token_version != token_version:
+            raise unauthorized()
     app = Application(
         user_id=user.id,
         app_name=body.app_name or body.init_prompt[:12],
         init_prompt=body.init_prompt,
-        code_gen_type=body.code_gen_type,
+        code_gen_type=mode,
     )
     session.add(app)
     await session.flush()

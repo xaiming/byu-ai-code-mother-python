@@ -1,0 +1,65 @@
+.workspace { width: min(1080px, 92%); margin: 0 auto 50px; }
+.welcome { position: relative; isolation: isolate; text-align: center; padding: clamp(50px,8vh,100px) 0 60px; }
+.welcome::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(50% - 49vw);
+  background: radial-gradient(ellipse at 32% 40%, #e4e1ff 0, transparent 52%),
+    radial-gradient(ellipse at 70% 44%, #e1eeff 0, transparent 54%);
+  mask-image: radial-gradient(ellipse 60% 60%, #000 40%, transparent);
+}
+.welcome h1 { font-size: clamp(27px, 4vw, 40px); letter-spacing: -.03em; line-height: 1.4; }
+.welcome h1 span { color: #6552e4; }
+.welcome > p { margin: 12px auto 28px; color: #626983; font-size: 15px; }
+.welcome > p.error { color: #ad3030; margin: 12px 0; }
+.idea {
+  max-width: 780px;
+  padding: 20px;
+  margin: auto;
+  border: 1px solid #d3cef4;
+  background: white;
+  border-radius: 23px;
+  box-shadow: 0 10px 38px #462aaa10, 0 3px 5px #33205f06;
+}
+.idea:focus-within { border-color: #9584fc; box-shadow: 0 0 0 4px #8776f61a, 0 10px 38px #462aaa14; }
+.idea textarea { display: block; resize: none; font-size: 17px; padding: 2px 4px; outline: none; border: none; }
+.idea-tools, .ideas, .ideas button, .idea label, .library { display: flex; align-items: center; gap: 10px; }
+.idea-tools { margin-top: 10px; }
+.idea-tools span { margin-left: auto; font-size: 12px; color: #7b8093; }
+.idea label { gap: 5px; border-radius: 10px; padding: 0 8px 0 12px; color: #5948c9; background: #f3f1ff; }
+.idea select { padding: 8px 0; border: none; background: transparent; width: auto; cursor: pointer; }
+.idea .primary { width: 42px; padding: 0; border-radius: 50%; }
+.ideas { justify-content: center; margin-top: 18px; }
+.ideas button {
+  font-size: 13px;
+  gap: 6px;
+  color: #525a75;
+  background: #ffffffcc;
+  border: 1px solid #e2e1f4;
+  padding: 8px 14px;
+  border-radius: 24px;
+}
+.ideas svg { color: #7463d7; }
+.ideas button:hover { color: #5847d2; border-color: #b3aafb; }
+.library { margin-bottom: 20px; }
+.library h2 { font-size: 22px; }
+.search { margin: 0 0 0 auto; }
+.search input { padding-top: 8px; padding-bottom: 8px; }
+.search .with-icon { width: 215px; }
+.search button { min-height: 39px; }
+.card-main { display: block; color: inherit; }
+.card-main:hover strong { color: #5945d4; }
+.empty { padding: 34px 12px; background: #ffffff88; }
+@media (max-width: 600px) {
+  .welcome { padding: 42px 0; }
+  .welcome > p { font-size: 13px; margin: 9px auto 22px; }
+  .idea { padding: 14px; }
+  .idea textarea { font-size: 16px; }
+  .idea-tools span { font-size: 11px; }
+  .ideas { gap: 6px; }
+  .ideas button { font-size: 12px; padding: 8px; }
+  .library { flex-wrap: wrap; }
+  .search { width: 100%; }
+  .search .with-icon { width: auto; flex: 1; }
+}

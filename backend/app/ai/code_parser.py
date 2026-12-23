@@ -151,6 +151,7 @@ class FileStream:
         self.buffer = ""
         self.continued = False
         self.notes: list[str] = []
+        self.answer_mode: bool | None = None
         self.size = 0
 
     def _open(self, language: str) -> str:
@@ -201,9 +202,20 @@ class FileStream:
         self.size += len(text.encode())
         if self.size > MAX_BYTES:
             raise InvalidProject("模型输出超过大小限制")
+        # Wait across chunk boundaries until the answer-only marker is unambiguous.
+        events = []
+        if self.answer_mode is None:
+            prefix = (self.buffer + text).lstrip()
+            if prefix.startswith("【仅回答】"):
+                self.answer_mode = True
+                text = prefix.removeprefix("【仅回答】")
+                self.buffer = "【仅回答】"
+            elif not "【仅回答】".startswith(prefix):
+                self.answer_mode = False
+        if self.answer_mode and text:
+            events.append({"event": "answer_delta", "text": text})
         lines = (self.buffer + text).split("\n")
         self.buffer = lines.pop()
-        events = []
         for line in lines:
             events.extend(self._line(line + "\n"))
         if (

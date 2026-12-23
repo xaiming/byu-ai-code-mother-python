@@ -20,11 +20,14 @@ interface Result { version: Version | null, answer?: string }
 export async function generateCode(
   id: number, message: string, baseVersion: number | null, signal: AbortSignal,
   onFile: (path: string) => void, onText: (path: string, text: string) => void,
+  onAnswer?: (text: string) => void,
 ): Promise<Result> {
   const response = await request('/apps/' + id + '/code/generate', 'POST', { message, baseVersion }, signal)
   let current = ''
   for await (const { event, data } of streamEvents(response)) {
-    if (event === 'file_start' && !current && typeof data.path === 'string') {
+    if (event === 'answer_delta' && !current && typeof data.text === 'string') {
+      onAnswer?.(data.text)
+    } else if (event === 'file_start' && !current && typeof data.path === 'string') {
       current = data.path
       onFile(current)
     } else if (event === 'file_delta' && current && data.path === current && typeof data.text === 'string') {

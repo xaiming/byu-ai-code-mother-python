@@ -4,7 +4,7 @@ from pathlib import Path
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
-from app.schemas import CodeType
+from app.schemas import CodeType, TurnView
 
 PROMPTS = Path(__file__).with_name("prompts")
 NAMES = {"html": "html", "multi_file": "multi-file", "vue_project": "vue-project"}
@@ -14,6 +14,8 @@ NAMES = {"html": "html", "multi_file": "multi-file", "vue_project": "vue-project
 def system_prompt(mode: CodeType) -> str:
     path = PROMPTS / f"codegen-{NAMES[mode]}-system-prompt.txt"
     original = path.read_text(encoding="utf-8-sig")
+    if mode == "html":
+        return original + "\n用户仅提问时，请在纯文字回复的最开头加上【仅回答】。"
     if mode != "vue_project":
         return original
 
@@ -49,10 +51,15 @@ package.json 使用 type: module，脚本只提供 dev 和 build。
 
 
 def code_messages(
-    mode: CodeType, initial: str, instruction: str, files: dict[str, str]
+    mode: CodeType,
+    initial: str,
+    instruction: str,
+    files: dict[str, str],
+    history: list[TurnView],
 ) -> list[BaseMessage]:
     request = {
         "应用初始需求": initial,
+        "最近对话": [{"用户": turn.question, "助手": turn.answer} for turn in history],
         "当前文件": files,
         "本次要求": instruction,
     }

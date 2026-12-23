@@ -122,8 +122,7 @@ input::placeholder, textarea::placeholder { color: #878da1; }
 }
 .card-actions { margin-top: 20px; border-top: 1px solid #eeeff4; padding-top: 12px; gap: 6px; }
 .card-actions { flex-wrap: wrap; }
-.code-entry, .chat-entry { font-weight: 500; color: #604bcc; font-size: 13px; gap: 4px; }
-.chat-entry { color: #545b72; margin: 0 auto 0 6px; }
+.chat-entry { font-weight: 500; color: #5945d4; font-size: 13px; gap: 6px; margin-right: auto; }
 .card-meta { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
 .card-meta time { font-size: 12px; color: #71778b; }
 .pagination { justify-content: center; gap: 25px; margin-top: 26px; color: #6653db; font-size: 14px; }

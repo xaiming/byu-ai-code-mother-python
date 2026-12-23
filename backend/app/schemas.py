@@ -70,7 +70,7 @@ class AppCreate(Input):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)
     ]
     app_name: Name | None = None
-    code_gen_type: CodeType = "html"
+    code_gen_type: CodeType | Literal["auto"] = "html"
 
 
 class AppRename(Input):

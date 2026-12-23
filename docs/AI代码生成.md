@@ -2,17 +2,25 @@
 
 ## 在工作台生成第一个版本
 
-1. 按 [README](../README.md) 完成迁移并配置模型。进入“我的应用”，创建应用时选择项目类型。
-2. 点击“生成代码”，核对预填的初始需求，点击“开始生成”。文件树会随模型输出更新，可以切换文件查看源码。
-3. 出现“已保存版本”后刷新，核对文件和版本号。输入修改要求，点击“生成新版本”。历史版本只读，选择“返回最新版本”可继续修改。
-4. “进入对话”沿用阶段 3 的聊天记录。生成页单独使用应用初始需求、最新版本源码和本次要求。仅提问的回复显示在页面上，不创建版本。
+1. 按 [README](../README.md) 完成迁移并配置模型。在首页的大输入框描述网站，按 Enter 发送，Shift + Enter 换行。
+2. 默认自动选型，创建应用后进入对话并自动发送初始需求一次。手动选择项目类型可以省去选型调用。首次发送只由当次创建触发，刷新页面、重开应用或打开旧的代码页链接均不会自动请求模型。
+3. 生成过程中可查看当前文件。保存完成后自动切换到“预览”。在原对话中提问或提出修改，提问只保存问答，生成结果将问答与版本同时写入数据库。历史版本只读，选择“返回最新版本继续对话”可继续修改。
+4. 从应用卡片恢复同一条对话。生成模型接收初始需求、最近对话、最新版本源码和本次要求。原有阶段 3 接口继续兼容已有客户端，工作台统一使用代码流和聊天历史接口。
 
-每次点击生成都会请求已配置的模型服务，可能消耗额度。默认超时 `CODEGEN_TIMEOUT_SECONDS=300` 秒，输出上限 `CODEGEN_MAX_TOKENS=16000`。服务不自动重试。存储根目录 `CODE_ROOT` 默认为仓库内的 `data/code`，应由服务独占。生成源码只按文本显示。
+首页自动选型和发送消息均可能消耗模型额度。代码生成默认超时 `CODEGEN_TIMEOUT_SECONDS=300` 秒，输出上限 `CODEGEN_MAX_TOKENS=16000`。服务不自动重试。存储根目录 `CODE_ROOT` 默认为仓库内的 `data/code`，应由服务独占。
+
+## 浏览器预览
+
+预览只加载当前选择的已保存版本。`Preview.vue` 使用仅允许脚本的 sandbox iframe，限制表单提交、网络连接和外部脚本。HTTPS 图片、字体和样式可以加载。预览内的本地存储仅在这次预览有效，重新加载预览或切换版本会重置。查看源码后切回预览会保留原交互状态。
+
+HTML 直接使用入口页面，多文件把样式和脚本嵌入入口引用。Vue 预览按需加载本地 Vue、Vue Router 和单文件组件编译器，在沙箱内解析组件、样式、JSON、SVG 和常见本地导入，路由使用内存历史。服务端不执行项目的 npm 脚本和 Vite 配置。自定义插件、任意第三方包和依赖外部接口的功能可能无法预览，完整工程构建留给阶段 8。
 
 ## 架构和调用流程
 
 ```mermaid
 flowchart TD
+  Home[Workspace.vue] -->|需求及可选类型| Route[自动选型与创建应用]
+  Route --> UI
   UI[Project.vue] -->|POST + JWT| API[api/code.py]
   API -->|检查所有权| Gen[services/generation.py]
   Gen -->|应用互斥锁| Redis[(Redis)]
@@ -26,6 +34,7 @@ flowchart TD
   Save -->|暂存并重命名| Storage
   Storage --> FS[(应用版本目录)]
   DB -->|提交后通知版本号| UI
+  UI -->|已保存的网站| Preview[浏览器沙箱预览]
 ```
 
 | Java 职责 | Python 入口 | 阶段 4 的处理 |
@@ -35,7 +44,7 @@ flowchart TD
 | CodeFileSaverExecutor | `services/code_files.py` | 按用户、应用、版本分目录，保存完整快照 |
 | Vue 文件工具与 ExitTool | `ai/codegen.py` | 保留工具版原文，本阶段使用文本文件协议。阶段 5 再接工具调用循环 |
 
-[三份提示词原文](../backend/app/ai/prompts/) 保留在后端。HTML 和多文件直接加载原文。Vue 运行时沿用原文的技术栈、结构、开发约束和质量标准，将文件工具调用要求替换为相对路径和完整代码块，模型没有本机文件操作权限。项目类型沿用创建应用时的选择。LangGraph 路由和自动构建分别属于阶段 6 和阶段 8。
+[四份提示词原文](../backend/app/ai/prompts/) 保留在后端。创建接口 `POST /api/apps` 传 `codeGenType: "auto"` 时按照路由提示词请求模型选型。选型超时、未配置或结果无效时按本地关键词回退。显式类型直接创建。HTML 运行时追加纯回答标记约定，多文件使用原文。Vue 运行时沿用原文技术栈、结构、开发约束和质量标准，将文件工具调用要求替换为相对路径和完整代码块。模型没有本机文件操作权限。
 
 | 模式 | 文件协议 | 修改后的保存规则 |
 | --- | --- | --- |
@@ -55,7 +64,7 @@ Vue 核心文件为 `index.html`、`package.json`、`vite.config.js`、`src/main
 | `GET /versions` | `page` 从 1 开始，`size` 默认 20，最大 50。返回按 ID 倒序的 `items` 和 `total` |
 | `POST /generate` | JSON 请求体如 `{"message":"把标题改为晴日书架","baseVersion":17}`。省略 message 时使用初始需求。首次生成传 `baseVersion: null`，省略该字段时基于请求开始时的最新版 |
 
-前端用带 Authorization 请求头的 fetch 读取 SSE。`start` 给出类型和基础版本。每个文件按 `file_start → file_delta → file_end` 输出，三个事件都带 `path`，增量另有 `text`。`done` 携带已提交的 `version`，纯回答则返回 `version: null` 和 `answer`。流建立前的失败使用 HTTP 错误，流内失败使用 `error` 事件。中途断开时页面放弃草稿，若服务器已完成校验并进入保存阶段，可刷新查询最终状态。
+前端用带 Authorization 请求头的 fetch 读取 SSE。`start` 给出类型和基础版本。每个文件按 `file_start → file_delta → file_end` 输出，三个事件都带 `path`，增量另有 `text`。以“【仅回答】”开头的文字通过 `answer_delta` 推送。`done` 携带已提交的 `version`，纯回答则返回 `version: null` 和 `answer`。工作台从 `GET /api/apps/{app_id}/chat/history` 恢复消息。流内失败使用 `error` 事件。中途断开时页面放弃草稿，若服务器已完成校验并进入保存阶段，可刷新查询最终状态。
 
 ## 持久化和失败处理
 
