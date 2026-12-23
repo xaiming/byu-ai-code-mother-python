@@ -45,6 +45,10 @@ class Credentials(Input):
         return password
 
 
+class LoginInput(Credentials):
+    remember_me: bool = Field(default=False, strict=True)
+
+
 class Registration(Credentials):
     check_password: SecretStr = Field(max_length=128)
 

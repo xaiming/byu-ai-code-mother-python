@@ -28,6 +28,8 @@ class Settings(BaseSettings):
         default_factory=lambda: SecretStr(token_urlsafe(48)), min_length=32
     )
     jwt_ttl_minutes: int = Field(default=60, ge=1, le=1440)
+    remember_days: int = Field(default=7, ge=1, le=30)
+    cookie_secure: bool = False
     code_root: Path = ROOT / "data" / "code"
     deepseek_api_key: SecretStr | None = None
     deepseek_base_url: AnyHttpUrl = Field(default="https://api.deepseek.com")

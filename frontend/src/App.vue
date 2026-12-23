@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Activity, ArrowUpRight, House, LayoutGrid, LogOut, Users } from '@lucide/vue'
-import { api, clearSession, notice, restoreSession, user, type User } from './api/client'
+import { api, clearSession, notice, restoreSession, syncSession, user, type User } from './api/client'
 import Status from './Status.vue'
 import Login from './Login.vue'
 import Workspace from './Workspace.vue'
@@ -30,11 +30,15 @@ watch(() => user.value?.id, () => {
 function navigate() { route.value = location.hash }
 onMounted(async () => {
   window.addEventListener('hashchange', navigate)
+  window.addEventListener('storage', syncSession)
   try { await restoreSession() }
   catch (e) { if (!notice.value) notice.value = (e as Error).message }
   finally { initializing.value = false }
 })
-onUnmounted(() => window.removeEventListener('hashchange', navigate))
+onUnmounted(() => {
+  window.removeEventListener('hashchange', navigate)
+  window.removeEventListener('storage', syncSession)
+})
 
 async function logout() {
   busy.value = true

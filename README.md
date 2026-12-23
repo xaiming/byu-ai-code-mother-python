@@ -10,7 +10,9 @@
 
 默认配置仅用于本机开发。可按需复制根目录的 `.env.example` 为 `.env`，由 Compose 与后端共同读取。已有外部 MySQL / Redis 时，填写实际参数、确保目标数据库已创建并跳过 Compose 命令。请使用单独的开发数据库。
 
-建议使用 `python -c "import secrets; print(secrets.token_urlsafe(48))"` 生成独立密钥，写入根目录 `.env` 中的 `JWT_SECRET`。未设置时后端会在启动时生成临时密钥，重启会使之前的令牌失效。多进程运行需配置相同的密钥。请勿提交 `.env` 或代码目录。
+登录和注册默认勾选“保持登录”，同一浏览器在 7 天内可自动恢复登录。首次升级需重新登录一次才能启用。公用设备建议取消勾选，此时登录仅保留在当前标签页。退出会撤销当前账号的所有登录会话。
+
+建议使用 `python -c "import secrets; print(secrets.token_urlsafe(48))"` 生成独立密钥，写入根目录 `.env` 中的 `JWT_SECRET`。未设置时后端会在启动时生成临时密钥，重启会使之前的令牌失效。多进程运行需配置相同的密钥。请勿提交 `.env` 或代码目录。`JWT_TTL_MINUTES` 控制访问令牌有效期，`REMEMBER_DAYS` 控制保持登录天数。生产环境使用 HTTPS 并设置 `COOKIE_SECURE=true`。
 
 使用对话或生成代码时，在根目录 `.env` 增加 `DEEPSEEK_API_KEY` 并重启后端。仅在后端配置密钥。未配置时可继续使用应用管理和历史查询。模型、超时和记忆窗口见 [.env.example](.env.example)。从旧版升级也需执行以下依赖安装和迁移命令。请同时备份数据库和 `CODE_ROOT` 下的版本目录。
 
