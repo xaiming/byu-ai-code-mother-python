@@ -1,6 +1,6 @@
 [project]
 name = "byu-ai-code-mother"
-version = "0.2.0"
+version = "0.3.0"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115,<1",
@@ -14,11 +14,16 @@ dependencies = [
     "redis>=5.2,<9",
     "pyjwt>=2.10,<3",
     "pwdlib[argon2]>=0.2,<1",
+    "langchain-openai>=1.8,<2",
+    "langchain-core>=1.0,<2",
+    "openai>=3,<4",
+    "sse-starlette>=4,<5",
 ]
 
 [dependency-groups]
 dev = [
     "aiosqlite>=0.20,<1",
+    "fakeredis[lua]>=2.29,<3",
     "httpx>=0.28,<1",
     "pytest>=8.3,<10",
     "ruff>=0.11,<1",

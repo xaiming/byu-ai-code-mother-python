@@ -2,35 +2,18 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from sqlalchemy import func, select
+from sqlalchemy import func
 from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import CurrentUser, Session
 from app.core.responses import Result
 from app.models import Application, utc_now
 from app.schemas import AppCreate, AppRename, AppView, Page
+from app.services.apps import find_owned, owned_apps
 from app.services.workspaces import archive_directory, create_directory
 
 router = APIRouter(prefix="/apps", tags=["我的应用"])
 logger = logging.getLogger(__name__)
-
-
-def owned_apps(user_id: int):
-    return select(Application).where(
-        Application.user_id == user_id, Application.deleted_at.is_(None)
-    )
-
-
-async def find_owned(
-    session: Session, user_id: int, app_id: int, *, lock=False
-) -> Application:
-    query = owned_apps(user_id).where(Application.id == app_id)
-    if lock:
-        query = query.with_for_update()
-    app = await session.scalar(query)
-    if not app:
-        raise HTTPException(404, "应用不存在")
-    return app
 
 
 @router.post("", status_code=201)

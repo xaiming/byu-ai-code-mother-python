@@ -2,7 +2,7 @@ from pathlib import Path
 from secrets import token_urlsafe
 from typing import Literal
 
-from pydantic import Field, RedisDsn, SecretStr
+from pydantic import AnyHttpUrl, Field, RedisDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -29,6 +29,19 @@ class Settings(BaseSettings):
     )
     jwt_ttl_minutes: int = Field(default=60, ge=1, le=1440)
     code_root: Path = ROOT / "data" / "code"
+    deepseek_api_key: SecretStr | None = None
+    deepseek_base_url: AnyHttpUrl = Field(default="https://api.deepseek.com")
+    deepseek_model: str = Field(default="deepseek-flash", min_length=1, max_length=128)
+    chat_timeout_seconds: int = Field(default=120, ge=1, le=600)
+    chat_max_tokens: int = Field(default=4096, ge=1, le=16384)
+    chat_memory_turns: int = Field(default=10, ge=1, le=50)
+    chat_memory_ttl: int = Field(default=604800, ge=60)
+
+    @property
+    def chat_configured(self) -> bool:
+        return bool(
+            self.deepseek_api_key and self.deepseek_api_key.get_secret_value().strip()
+        )
 
     @property
     def workspace_root(self) -> Path:

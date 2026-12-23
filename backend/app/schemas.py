@@ -116,3 +116,29 @@ class AppView(View):
 class Page[T](View):
     items: list[T]
     total: int
+
+
+class ChatInput(Input):
+    message: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)
+    ]
+
+
+class TurnView(View):
+    id: int
+    question: str
+    answer: str
+    model: str
+    created_at: datetime
+
+    @field_validator("created_at")
+    @classmethod
+    def mark_utc(cls, value: datetime) -> datetime:
+        return value.replace(tzinfo=UTC)
+
+
+class HistoryView(View):
+    items: list[TurnView]
+    next_before: int | None
+    model: str
+    configured: bool

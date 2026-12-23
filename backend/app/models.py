@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from sqlalchemy import BigInteger, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -38,3 +39,18 @@ class Application(Base):
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now)
     deleted_at: Mapped[datetime | None]
+
+
+class ChatTurn(Base):
+    """A completed user/assistant pair, ordered by its database ID."""
+
+    __tablename__ = "chat_history"
+    __table_args__ = (Index("ix_chat_app_owner_id", "app_id", "user_id", "id"),)
+
+    id: Mapped[int] = mapped_column(ID, primary_key=True)
+    app_id: Mapped[int] = mapped_column(ID, ForeignKey("apps.id"))
+    user_id: Mapped[int] = mapped_column(ID, ForeignKey("users.id"))
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text().with_variant(MEDIUMTEXT(), "mysql"))
+    model: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)

@@ -1,89 +1,18 @@
-import os
 from time import time
 from uuid import uuid4
 
 import jwt
 import pytest
-from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import ISSUER, passwords
-from app.core.config import Settings
-from app.core.database import Base
-from app.main import create_app
 from app.models import Application, User
 from app.promote import promote
 from app.services.workspaces import code_directory
+from tests.helpers import MYSQL, PASSWORD, credentials, signup
 
 pytestmark = pytest.mark.anyio
-PASSWORD = "test-password-123"
-MYSQL = pytest.param(
-    "mysql",
-    marks=[
-        pytest.mark.integration,
-        pytest.mark.skipif(os.getenv("RUN_INTEGRATION") != "1", reason="needs MySQL"),
-    ],
-)
-
-
-@pytest.fixture
-def anyio_backend():
-    return "asyncio"
-
-
-@pytest.fixture
-async def app(tmp_path, request):
-    app = create_app(Settings(code_root=tmp_path / "code"))
-    async with app.router.lifespan_context(app):
-        if getattr(request, "param", None) == "mysql":
-            # Each request commits a savepoint. Roll back the outer test transaction.
-            async with app.state.engine.connect() as conn:
-                transaction = await conn.begin()
-                app.state.sessions = async_sessionmaker(
-                    conn,
-                    expire_on_commit=False,
-                    join_transaction_mode="create_savepoint",
-                )
-                try:
-                    yield app
-                finally:
-                    await transaction.rollback()
-        else:
-            engine = create_async_engine("sqlite+aiosqlite://")
-            try:
-                async with engine.begin() as conn:
-                    await conn.run_sync(Base.metadata.create_all)
-                app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
-                yield app
-            finally:
-                await engine.dispose()
-
-
-@pytest.fixture
-async def client(app):
-    async with AsyncClient(
-        transport=ASGITransport(app), base_url="http://test/api/"
-    ) as c:
-        yield c
-
-
-def credentials(account):
-    return {"userAccount": account, "userPassword": PASSWORD}
-
-
-async def signup(client, account):
-    body = credentials(account)
-    registered = await client.post(
-        "user/register", json={**body, "checkPassword": PASSWORD}
-    )
-    assert registered.status_code == 201, registered.text
-    assert "password" not in registered.text.lower()
-    login = await client.post("user/login", json=body)
-    assert login.status_code == 200, login.text
-    assert login.json()["data"]["user"] == registered.json()["data"]
-    token = login.json()["data"]["accessToken"]
-    return registered.json()["data"]["id"], {"Authorization": f"Bearer {token}"}
 
 
 @pytest.mark.parametrize(
