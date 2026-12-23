@@ -1,0 +1,2 @@
+# Preserve the original line endings of the supplied Java prompt resources.
+backend/app/ai/prompts/*.txt -text whitespace=cr-at-eol

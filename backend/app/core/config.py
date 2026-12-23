@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     chat_max_tokens: int = Field(default=4096, ge=1, le=16384)
     chat_memory_turns: int = Field(default=10, ge=1, le=50)
     chat_memory_ttl: int = Field(default=604800, ge=60)
+    codegen_timeout_seconds: int = Field(default=300, ge=1, le=900)
+    codegen_max_tokens: int = Field(default=16000, ge=1, lt=20000)
 
     @property
     def chat_configured(self) -> bool:

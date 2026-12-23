@@ -14,20 +14,24 @@ from app.schemas import TurnView
 logger = logging.getLogger(__name__)
 
 
-def build_model(settings: Settings) -> ChatOpenAI | None:
+def build_model(settings: Settings, *, codegen: bool = False) -> ChatOpenAI | None:
     if not settings.chat_configured:
         return None
     return ChatOpenAI(
         model=settings.deepseek_model,
         api_key=settings.deepseek_api_key,
         base_url=str(settings.deepseek_base_url),
-        timeout=settings.chat_timeout_seconds,
+        timeout=settings.codegen_timeout_seconds
+        if codegen
+        else settings.chat_timeout_seconds,
         max_retries=0,
         use_responses_api=False,
         stream_usage=False,
         extra_body={
             "thinking": {"type": "disabled"},
-            "max_tokens": settings.chat_max_tokens,
+            "max_tokens": settings.codegen_max_tokens
+            if codegen
+            else settings.chat_max_tokens,
         },
     )
 

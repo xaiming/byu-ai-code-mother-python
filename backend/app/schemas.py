@@ -142,3 +142,32 @@ class HistoryView(View):
     next_before: int | None
     model: str
     configured: bool
+
+
+class GenerateInput(Input):
+    message: (
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)
+        ]
+        | None
+    ) = None
+    base_version: int | None = Field(default=None, gt=0)
+
+
+class VersionView(View):
+    id: int
+    code_gen_type: CodeType
+    instruction: str
+    model: str
+    created_at: datetime
+
+    @field_validator("created_at")
+    @classmethod
+    def mark_utc(cls, value: datetime) -> datetime:
+        return value.replace(tzinfo=UTC)
+
+
+class ProjectView(View):
+    version: VersionView | None
+    files: dict[str, str]
+    configured: bool

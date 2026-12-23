@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import BigInteger, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, BigInteger, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -53,4 +53,20 @@ class ChatTurn(Base):
     question: Mapped[str] = mapped_column(Text)
     answer: Mapped[str] = mapped_column(Text().with_variant(MEDIUMTEXT(), "mysql"))
     model: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+
+
+class Generation(Base):
+    """An immutable project snapshot. File contents live in the app workspace."""
+
+    __tablename__ = "code_generations"
+    __table_args__ = (Index("ix_generation_app_owner_id", "app_id", "user_id", "id"),)
+
+    id: Mapped[int] = mapped_column(ID, primary_key=True)
+    app_id: Mapped[int] = mapped_column(ID, ForeignKey("apps.id"))
+    user_id: Mapped[int] = mapped_column(ID, ForeignKey("users.id"))
+    code_gen_type: Mapped[str] = mapped_column(String(32))
+    instruction: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(String(128))
+    manifest: Mapped[dict[str, str]] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(default=utc_now)

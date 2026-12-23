@@ -6,7 +6,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.ai.models import build_model
-from app.api import apps, chat, health, users
+from app.api import apps, chat, code, health, users
 from app.core.config import Settings
 from app.core.database import create_engine
 from app.core.responses import register_handlers
@@ -31,6 +31,9 @@ async def lifespan(app: FastAPI):
         state.chat_model = build_model(settings)
         if state.chat_model is not None:
             stack.push_async_callback(state.chat_model.root_async_client.close)
+        state.codegen_model = build_model(settings, codegen=True)
+        if state.codegen_model is not None:
+            stack.push_async_callback(state.codegen_model.root_async_client.close)
         logger.info("Application started")
         yield
     logger.info("Connections closed")
@@ -39,7 +42,7 @@ async def lifespan(app: FastAPI):
 def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="BYU AI Code Mother",
-        version="0.3.0",
+        version="0.4.0",
         lifespan=lifespan,
         docs_url="/api/docs",
         redoc_url=None,
@@ -47,7 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings or Settings()
     register_handlers(app)
-    for router in (health.router, users.router, apps.router, chat.router):
+    for router in (health.router, users.router, apps.router, chat.router, code.router):
         app.include_router(router, prefix="/api")
     return app
 

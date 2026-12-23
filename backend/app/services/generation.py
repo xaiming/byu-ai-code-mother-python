@@ -1,0 +1,136 @@
+from collections.abc import AsyncIterator
+from contextlib import aclosing
+from dataclasses import dataclass
+
+import anyio
+from fastapi import HTTPException
+from langchain_openai import ChatOpenAI
+from redis.asyncio import Redis
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.concurrency import run_in_threadpool
+
+from app.ai.code_parser import FileStream, validate_project
+from app.ai.codegen import code_messages
+from app.ai.memory import Conversation
+from app.ai.models import generate
+from app.core.auth import unauthorized
+from app.core.config import Settings
+from app.models import Application, Generation, User
+from app.schemas import GenerateInput, VersionView
+from app.services.apps import find_owned
+from app.services.code_files import manifest, read_version, write_version
+
+
+def versions(app: Application):
+    return (
+        select(Generation)
+        .where(
+            Generation.user_id == app.user_id,
+            Generation.app_id == app.id,
+        )
+        .order_by(Generation.id.desc())
+    )
+
+
+async def latest(
+    db: AsyncSession, app: Application, version: int | None = None
+) -> Generation | None:
+    query = versions(app)
+    if version is not None:
+        query = query.where(Generation.id == version)
+    row = await db.scalar(query.limit(1))
+    if not row and version is not None:
+        raise HTTPException(404, "代码版本不存在")
+    return row
+
+
+async def sources(
+    settings: Settings, app: Application, row: Generation | None
+) -> dict[str, str]:
+    if row is None:
+        return {}
+    try:
+        return await run_in_threadpool(read_version, settings.workspace_root, app, row)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(409, "版本文件缺失或已被修改，无法读取") from exc
+
+
+@dataclass
+class Generator:
+    app: Application
+    token_version: int
+    sessions: async_sessionmaker[AsyncSession]
+    redis: Redis
+    settings: Settings
+    model: ChatOpenAI
+
+    async def save(
+        self, instruction: str, files: dict[str, str], previous: int | None
+    ) -> VersionView:
+        async with self.sessions.begin() as db:
+            app = await find_owned(db, self.app.user_id, self.app.id, lock=True)
+            user = await db.get(User, app.user_id)
+            if (
+                not user
+                or not user.is_active
+                or user.token_version != self.token_version
+            ):
+                raise unauthorized()
+            current = await latest(db, app)
+            if (current.id if current else None) != previous:
+                raise HTTPException(409, "应用已有更新，请重新加载")
+            row = Generation(
+                app_id=app.id,
+                user_id=app.user_id,
+                model=self.settings.deepseek_model,
+                code_gen_type=app.code_gen_type,
+                instruction=instruction,
+                manifest=manifest(files),
+            )
+            db.add(row)
+            await db.flush()
+            await run_in_threadpool(
+                write_version, self.settings.workspace_root, app, row, files
+            )
+            result = VersionView.model_validate(row)
+        return result
+
+    async def run(self, body: GenerateInput) -> AsyncIterator[dict]:
+        app = self.app
+        mode = app.code_gen_type
+        timeout = self.settings.codegen_timeout_seconds
+        conversation = Conversation(app.user_id, app.id)
+        async with conversation.exclusive(self.redis, timeout):
+            async with self.sessions() as db:
+                row = await latest(db, app)
+            previous = row.id if row else None
+            if (
+                "base_version" in body.model_fields_set
+                and body.base_version != previous
+            ):
+                raise HTTPException(409, "代码已更新，请刷新后重试")
+            original = await sources(self.settings, app, row)
+            instruction = body.message or app.init_prompt
+            context = code_messages(mode, app.init_prompt, instruction, original)
+            parser = FileStream(mode)
+            yield {"event": "start", "mode": mode, "baseVersion": previous}
+            async with aclosing(generate(self.model, context, True, timeout)) as output:
+                async for text in output:
+                    for event in parser.feed(text):
+                        yield event
+            for event in parser.finish():
+                yield event
+            answer = parser.answer()
+            if answer is not None:
+                yield {"event": "done", "version": None, "answer": answer}
+                return
+            files = original | parser.files if mode == "vue_project" else parser.files
+            validate_project(mode, files)
+            # Once the full project is validated, finish publication on disconnect.
+            with anyio.CancelScope(shield=True):
+                version = await self.save(instruction, files, previous)
+        yield {
+            "event": "done",
+            "version": version.model_dump(mode="json", by_alias=True),
+        }
