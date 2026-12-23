@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.api.health import router
+from app.api import apps, health, users
 from app.core.config import Settings
 from app.core.database import create_engine
 from app.core.responses import register_handlers
@@ -35,7 +35,7 @@ async def lifespan(app: FastAPI):
 def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="BYU AI Code Mother",
-        version="0.1.0",
+        version="0.2.0",
         lifespan=lifespan,
         docs_url="/api/docs",
         redoc_url=None,
@@ -43,7 +43,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings or Settings()
     register_handlers(app)
-    app.include_router(router, prefix="/api")
+    for router in (health.router, users.router, apps.router):
+        app.include_router(router, prefix="/api")
     return app
 
 

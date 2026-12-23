@@ -1,14 +1,17 @@
 from pathlib import Path
+from secrets import token_urlsafe
 from typing import Literal
 
 from pydantic import Field, RedisDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
+ROOT = Path(__file__).resolve().parents[3]
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=Path(__file__).resolve().parents[3] / ".env",
+        env_file=ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -21,6 +24,15 @@ class Settings(BaseSettings):
     redis_url: RedisDsn = Field(default="redis://127.0.0.1:16379/0", repr=False)
     probe_timeout: float = Field(default=3, gt=0, le=30)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    jwt_secret: SecretStr = Field(
+        default_factory=lambda: SecretStr(token_urlsafe(48)), min_length=32
+    )
+    jwt_ttl_minutes: int = Field(default=60, ge=1, le=1440)
+    code_root: Path = ROOT / "data" / "code"
+
+    @property
+    def workspace_root(self) -> Path:
+        return ROOT / self.code_root
 
     @property
     def database_url(self) -> URL:
