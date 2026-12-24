@@ -41,7 +41,7 @@ def route(state: WorkflowState) -> str:
     if state["intent"] == "CHAT":
         return "chat"
     if state["intent"] == "CREATE" or state["needs_images"]:
-        return "image_collector"
+        return "image_plan"
     return "code_generator"
 
 

@@ -99,6 +99,35 @@ it('never marks a failed or skipped step as done', () => {
   expect(stepState(run, 'code_generator')).toBe('failed')
 })
 
+it('records the image plan, four branches and the aggregated image list', async () => {
+  const image = { description: '咖啡', url: 'https://images.example/coffee.jpg' }
+  const plan = {
+    content_image_tasks: [{ query: '咖啡' }], illustration_tasks: [],
+    diagram_tasks: [], logo_tasks: [{ name: '晴日', description: '咖啡店标志' }],
+  }
+  feed(
+    ['node_started', { node: 'image_plan' }],
+    ['node_completed', { node: 'image_plan', image_plan: plan, warnings: [] }],
+    ['node_started', { node: 'content_image_subgraph' }],
+    ['node_completed', { node: 'content_image_subgraph', content_images: [image], warnings: [] }],
+    ['node_completed', {
+      node: 'image_aggregator', image_list: [image],
+      warnings: ['插画收集超时，已跳过'],
+    }],
+    ['workflow_completed', {
+      generation_type: 'html', files: { 'index.html': '<html></html>' },
+      build_status: 'skipped', image_list: [image], model_calls: 5,
+    }],
+  )
+  const run = emptyRun()
+  await executeWorkflow(run, input, new AbortController().signal)
+  expect(run.completed.image_plan).toBe('已规划 2 个任务')
+  expect(run.completed.content_image_subgraph).toBe('1 张')
+  expect(run.completed.image_aggregator).toBe('1 张')
+  expect(run.images).toEqual([image])
+  expect(run.warnings).toContain('插画收集超时，已跳过')
+})
+
 it('stops on cancellation, workflow errors, missing output or interrupted streams', async () => {
   for (const method of ['cancel', 'error', 'invalid', 'disconnect']) {
     const run = emptyRun()

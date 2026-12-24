@@ -29,7 +29,7 @@ class Reviewer:
     def __init__(self):
         self.failures = 0
         self.requests = []
-        self.images = '{"tags":["书籍","书籍","未知"]}'
+        self.images = '{"content_image_tasks":[{"query":"书籍"}]}'
         self.extra = "增加卡片间距"
         self.result = None
 
@@ -39,7 +39,7 @@ class Reviewer:
     async def ainvoke(self, messages):
         prompt = messages[0].content
         self.requests.append(messages)
-        if "分析网站图片需求" in prompt:
+        if "图片素材规划师" in prompt:
             text = self.images
         elif "细化网站需求" in prompt:
             text = self.extra
@@ -97,7 +97,12 @@ async def test_workflow_modes(mode):
     )
     assert "增加卡片间距" in svc.code.calls[0][1].content
     steps = [
-        "image_collector",
+        "image_plan",
+        "content_image_subgraph",
+        "illustration_subgraph",
+        "diagram_subgraph",
+        "logo_subgraph",
+        "image_aggregator",
         "prompt_enhancer",
         "router",
         "code_generator",
@@ -117,8 +122,23 @@ async def test_workflow_modes(mode):
     else:
         assert final["build_status"] == "skipped"
         assert final["dist"] is None
-    for kind in ("node_started", "node_completed"):
-        assert [e["node"] for e in events if e["event"] == kind] == steps
+        for kind in ("node_started", "node_completed"):
+            names = [e["node"] for e in events if e["event"] == kind]
+            assert names[0] == "image_plan"
+            assert set(names[1:5]) == set(steps[1:5])
+            assert names[5:] == steps[5:]
+
+
+@pytest.mark.anyio
+async def test_concurrent_image_workflow_variant_reaches_completion():
+    from app.workflows.graph import compile_concurrent_workflow
+
+    svc = services()
+    final = await compile_concurrent_workflow().ainvoke(initial("html"), context=svc)
+    assert final["status"] == "completed"
+    assert len(final["image_list"]) == 1
+    assert final["content_images"] == final["image_list"]
+    assert final["warnings"] == []
 
 
 @pytest.mark.anyio
@@ -288,8 +308,8 @@ async def test_parallel_runs_are_isolated():
 async def test_langgraph_and_chat_openai_over_loopback():
     def completion(payload):
         system = payload["messages"][0]["content"]
-        if "图片需求" in system:
-            return '{"tags":["咖啡"]}'
+        if "图片素材规划师" in system:
+            return '{"content_image_tasks":[{"query":"咖啡"}]}'
         if "代码审查员" in system:
             return '{"is_valid":true,"errors":[]}'
         return "HTML"

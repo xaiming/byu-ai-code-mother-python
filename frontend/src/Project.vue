@@ -6,6 +6,7 @@ import {
 } from '@lucide/vue'
 import { api, types, type Application, type Page } from './api/client'
 import { fileTree, toolLabels, type Project, type Version } from './api/code'
+import { nodeImageCount, planTaskCount } from './api/workflow'
 
 import { active, subscribeTask, nodeLabels, taskLabel, type Task, type Action } from './api/runs'
 import Chat from './Chat.vue'
@@ -130,9 +131,11 @@ function receive(event:string, data:Record<string,any>) {
   }
   if (event === 'node_completed') {
     const label = nodeLabels[data.node] || data.node
+    const images = nodeImageCount(data)
     const detail = data.file_count ? data.file_count + ' 个文件'
       : data.build_status === 'built' ? '已构建'
-      : data.image_list ? data.image_list.length + ' 张'
+      : 'image_plan' in data ? (data.image_plan ? `已规划 ${planTaskCount(data.image_plan)} 个任务` : '未取得计划')
+      : images !== undefined ? images + ' 张'
       : data.generation_type ? types[data.generation_type as Application['codeGenType']]
       : data.intent ? ({ CHAT:'对话', MODIFY:'修改', CREATE:'生成' } as Record<string,string>)[data.intent] : ''
     logs.value.push(label + (detail ? ' · ' + detail : ''))

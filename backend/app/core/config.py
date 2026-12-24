@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     vue_npm_registry: AnyHttpUrl = AnyHttpUrl("https://registry.npmjs.org")
     vue_install_timeout: int = Field(default=180, ge=1, le=600)
     vue_build_timeout: int = Field(default=90, ge=1, le=300)
+    image_branch_timeout_seconds: float = Field(default=20, ge=0.1, le=120)
+    image_max_concurrency: int = Field(default=4, ge=1, le=8)
     workflow_workers: int = Field(default=3, ge=0, le=16)
 
     @property

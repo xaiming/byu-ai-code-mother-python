@@ -83,7 +83,7 @@ onUnmounted(() => controller?.abort())
         </div>
         <div v-else-if="tab === 'log'" ref="output" class="log">
           <div v-for="message in run.warnings" :key="message" class="warning">{{ message }}</div>
-          <section v-if="run.completed.image_collector">
+          <section v-if="run.completed.image_aggregator">
             <h2>图片素材</h2>
             <p>{{ run.images.map(image => image.description).join('、') || '本次未选用图片素材' }}</p>
           </section>

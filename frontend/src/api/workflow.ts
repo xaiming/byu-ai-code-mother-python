@@ -4,7 +4,13 @@ import { toolLabels } from './code'
 import type { BuildResult } from './runs'
 
 export const steps = {
-  image_collector: '收集图片素材', prompt_enhancer: '增强提示词', router: '选择生成方案',
+  image_plan: '规划图片素材',
+  content_image_subgraph: '收集内容图片',
+  illustration_subgraph: '收集插画',
+  diagram_subgraph: '生成架构图',
+  logo_subgraph: '生成 Logo',
+  image_aggregator: '聚合图片素材',
+  prompt_enhancer: '增强提示词', router: '选择生成方案',
   code_generator: '生成网站代码', code_quality_check: '检查代码质量', project_builder: '构建 Vue 工程',
 }
 export type NodeId = keyof typeof steps
@@ -40,6 +46,19 @@ export function emptyRun(): Run {
   }
 }
 
+export function planTaskCount(plan: Record<string, any> | null | undefined) {
+  if (!plan) return 0
+  return ['content_image_tasks', 'illustration_tasks', 'diagram_tasks', 'logo_tasks']
+    .reduce((total, key) => total + (Array.isArray(plan[key]) ? plan[key].length : 0), 0)
+}
+
+export function nodeImageCount(data: Record<string, any>) {
+  for (const key of ['content_images', 'illustrations', 'diagrams', 'logos', 'image_list']) {
+    if (Array.isArray(data[key])) return data[key].length
+  }
+  return undefined
+}
+
 export type StepState =
   | 'idle' | 'running' | 'failed' | 'stopped' | 'done' | 'skip'
 
@@ -70,8 +89,12 @@ export async function executeWorkflow(run: Run, body: WorkflowInput, signal: Abo
           break
         case 'node_completed': {
           let detail = '已完成'
-          if (node === 'image_collector') {
-            run.images = data.image_list
+          if (node === 'image_plan') {
+            detail = data.image_plan ? `已规划 ${planTaskCount(data.image_plan)} 个任务` : '未取得计划'
+          } else if (['content_image_subgraph', 'illustration_subgraph', 'diagram_subgraph', 'logo_subgraph'].includes(node)) {
+            detail = (nodeImageCount(data) ?? 0) + ' 张'
+          } else if (node === 'image_aggregator') {
+            run.images = data.image_list ?? []
             detail = run.images.length + ' 张'
           } else if (node === 'prompt_enhancer') {
             run.enhanced = data.enhanced_prompt
@@ -151,6 +174,7 @@ export async function executeWorkflow(run: Run, body: WorkflowInput, signal: Abo
             throw new Error('未收到完整的工程文件')
           }
           run.files = data.files
+          run.images = data.image_list ?? []
           run.dist = data.dist ?? null
           run.mode = data.generation_type
           run.selected = 'index.html'

@@ -2,7 +2,6 @@ from contextlib import aclosing
 
 from fastapi import HTTPException
 from langgraph.config import get_stream_writer
-from pydantic import ValidationError
 
 from app.ai.code_parser import InvalidProject, validate_project
 from app.ai.codegen import code_messages
@@ -10,19 +9,8 @@ from app.ai.draft import Draft
 from app.ai.routing import route_mode
 from app.schemas import TurnView
 from app.services import vue_builder
-from app.workflows.review import ask, collect, review
+from app.workflows.review import ask, review
 from app.workflows.state import QualityResult, Services, WorkflowState
-
-
-async def image_collector(state: WorkflowState, services: Services) -> dict:
-    try:
-        images = await collect(services, state["original_prompt"])
-        return {"image_list": images}
-    except (HTTPException, ValidationError):
-        return {
-            "image_list": [],
-            "warnings": [*state["warnings"], "素材收集失败，继续使用原始需求"],
-        }
 
 
 async def prompt_enhancer(state: WorkflowState, services: Services) -> dict:

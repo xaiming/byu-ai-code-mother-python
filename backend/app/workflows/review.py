@@ -1,37 +1,14 @@
 import json
 from collections.abc import Callable
 from contextlib import aclosing
-from typing import Annotated
 
 from fastapi import HTTPException
 from langchain_core.messages import HumanMessage, SystemMessage
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import ValidationError
 
 from app.ai.codegen import PROMPTS
 from app.ai.models import generate
-from app.workflows.state import ImageResource, QualityResult, Services
-
-# A curated, searchable URL index. No model-provided URLs are fetched server-side.
-PHOTOS = {
-    "书籍": "1497633762265-9d179a990aa6",
-    "咖啡": "1447933601403-0c6688de566e",
-    "电脑": "1496181133206-80ce9b88a853",
-    "办公室": "1497366811353-6870744d04b2",
-    "森林": "1441974231531-c6227db76b6e",
-    "山景": "1470770841072-f978cf4d019e",
-    "海滩": "1507525428034-b723cf961d3e",
-    "樱花": "1522383225653-ed111181a951",
-    "美食": "1512621776951-a57141f2eefd",
-    "城市": "1480714378408-67cf0d13bc1b",
-    "运动": "1538805060514-97d9cc17730c",
-    "狗": "1552053831-71594a27632d",
-    "猫": "1514888286974-6c03e2ca1dba",
-}
-
-
-class Selection(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    tags: list[Annotated[str, Field(max_length=32)]] = Field(max_length=5)
+from app.workflows.state import QualityResult, Services
 
 
 async def ask(
@@ -61,20 +38,6 @@ async def ask(
     if reply.startswith("```json") and reply.endswith("```"):
         reply = reply[7:-3].strip()
     return reply
-
-
-async def collect(services: Services, prompt: str) -> list[ImageResource]:
-    text = await ask(services, "images", {"需求": prompt, "素材目录": list(PHOTOS)}, 15)
-    tags = Selection.model_validate_json(text).tags
-    return [
-        ImageResource(
-            category="photo",
-            description=tag,
-            url=f"https://images.unsplash.com/photo-{PHOTOS[tag]}?w=1200&fit=max&q=80",
-        )
-        for tag in dict.fromkeys(tags)
-        if tag in PHOTOS
-    ]
 
 
 async def review(

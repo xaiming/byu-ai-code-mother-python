@@ -1,5 +1,6 @@
+import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Literal, NotRequired, TypedDict
 from uuid import uuid4
 
@@ -56,6 +57,15 @@ class WorkflowState(TypedDict):
     enhance: bool
     generation_type: CodeType | None
     image_list: list[ImageResource]
+    image_plan: NotRequired[dict | None]
+    content_images: NotRequired[list[ImageResource]]
+    illustrations: NotRequired[list[ImageResource]]
+    diagrams: NotRequired[list[ImageResource]]
+    logos: NotRequired[list[ImageResource]]
+    content_error: NotRequired[str | None]
+    illustration_error: NotRequired[str | None]
+    diagram_error: NotRequired[str | None]
+    logo_error: NotRequired[str | None]
     draft_files: dict[str, str]
     generated_code_dir: str | None
     quality_result: QualityResult | None
@@ -83,6 +93,15 @@ def initial_state(body: WorkflowRequest, user_id: int) -> WorkflowState:
         enhance=body.enhance,
         generation_type=None if body.code_gen_type == "auto" else body.code_gen_type,
         image_list=[],
+        image_plan=None,
+        content_images=[],
+        illustrations=[],
+        diagrams=[],
+        logos=[],
+        content_error=None,
+        illustration_error=None,
+        diagram_error=None,
+        logo_error=None,
         draft_files={},
         generated_code_dir=None,
         quality_result=None,
@@ -112,6 +131,11 @@ class Services:
     load: Callable[[str], Awaitable[dict[str, str]]] | None = None
     # Baseline of an interrupted Vue node, distinct from its partial draft.
     resume_base: dict[str, str] | None = None
+    # Shared by the four concurrent image branches of one run only.
+    image_slots: asyncio.Semaphore | None = field(default=None, init=False, repr=False)
+
+    def __post_init__(self):
+        self.image_slots = asyncio.Semaphore(self.settings.image_max_concurrency)
 
     async def charge(self):
         if self.calls >= self.settings.workflow_max_model_calls:

@@ -1,10 +1,12 @@
 # 阶段 6 · LangGraph 核心工作流
 
+> 阶段 9 已把图片阶段扩展为图片规划、四个并行子图（内容图片、插画、架构图、Logo）和图片聚合，并新增 `workflow-image-plan.txt` 与 `workflows/images.py`。下文中单节点“图片收集”的描述保留为阶段 6 的历史实现；当前图片流程见 [LangGraph 子图与并行工作流](LangGraph子图与并行工作流.md)。
+
 ## 使用方式
 
 按 [README](../README.md#本地启动) 安装锁定依赖、配置模型并启动项目。登录后打开 [工作流](http://127.0.0.1:5173/#workflow)，选择一个示例或填写需求。选择自动选型或指定生成类型，点击“运行工作流”。
 
-- 左侧依次展示六个节点的进度。右侧可以查看执行记录、提示词、源码、历次质检结果和通过质检后的预览。点击“停止运行”会取消当前 SSE 请求。
+- 左侧依次展示全部节点的进度。右侧可以查看执行记录、提示词、源码、历次质检结果和通过质检后的预览。点击“停止运行”会取消当前 SSE 请求。
 - 该入口用于独立生成。结果在当前页面中保留，重新运行、离开或刷新都会清空。首页创建应用和已有应用对话仍走阶段 5 的保存流程。
 - 需求、生成内容、相关工具结果和用于审查的源码会发送到配置的模型服务。一次运行可能触发多次计费。请勿输入敏感内容。预览使用外部图片时浏览器会请求对应资源。
 
@@ -12,7 +14,7 @@
 
 在 `backend` 运行 `uv run python -m app.workflows.basic`。示例只在内存中运行，无需模型密钥。[basic.py](../backend/app/workflows/basic.py) 定义状态和 A、B 两个节点，使用 `START → A → B → END` 连接。编译后，`invoke` 得到包含 A、B 的最终列表，`stream` 依次显示两个节点的状态更新。
 
-主图参考 Java [CodeGenWorkflow](https://github.com/liyupi/yu-ai-code-mother/blob/6ac850e16d4bb7d63c57d5fbe1961b3f076e415e/src/main/java/com/yupi/yuaicodemother/langgraph4j/CodeGenWorkflow.java)。[graph.py](../backend/app/workflows/graph.py) 用 [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api) 定义六个异步节点、普通边和质检后的条件边。
+主图参考 Java [CodeGenWorkflow](https://github.com/liyupi/yu-ai-code-mother/blob/6ac850e16d4bb7d63c57d5fbe1961b3f076e415e/src/main/java/com/yupi/yuaicodemother/langgraph4j/CodeGenWorkflow.java)。[graph.py](../backend/app/workflows/graph.py) 用 [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api) 定义异步节点、普通边和质检后的条件边；阶段 9 之后再加入图片子图分支。
 
 ```mermaid
 flowchart TD
@@ -44,7 +46,7 @@ flowchart TD
 
 ### 各节点如何协作
 
-1. **图片收集**。模型从内置的 13 个主题中选择最多 5 个，由 [素材与模型服务](../backend/app/workflows/review.py) 去重并匹配 Unsplash 图片地址。无匹配时使用空列表，收集失败会提示降级。服务端不访问模型生成的任意 URL。
+1. **图片收集**。阶段 6 由模型从内置的 13 个主题中选择最多 5 个并匹配 Unsplash 图片地址；阶段 9 已替换为规划 + 四个并行分支 + 聚合，详见 [LangGraph 子图与并行工作流](LangGraph子图与并行工作流.md)。服务端始终不访问模型生成的任意 URL。
 2. **提示词增强**。保留用户原文，按配置追加模型建议和可用素材。增强失败时保留原始要求。关闭增强只关闭补充建议，素材仍可使用。
 3. **类型路由**。优先使用已指定的类型。自动模式复用阶段 4 的路由提示词和本地关键词回退。质检重试保持首次选定的类型。
 4. **生成代码**。[Draft](../backend/app/ai/draft.py) 提取自阶段 5 的生成服务。HTML 和多文件模式解析完整代码块，Vue 模式调用 [LangChain 文件工具](文件工具调用.md)。修复时将错误与建议补充到本轮指令，基于上一份完整草稿修改。流式解析失败时保留上一次完整草稿。
@@ -89,4 +91,4 @@ flowchart TD
 - **两层重试有什么区别？** LangChain 在单次生成中处理参数和文件操作错误。LangGraph 根据完整草稿的审查结果决定是否再次进入生成节点。
 - **为什么重试只回到生成节点？** 首次的素材、增强提示和项目类型都可以复用，保持修复目标一致，避免重复生成不相关内容。
 - **如何隔离执行？** 编译图可共享，状态、调用预算与文件草稿按请求创建。阶段 7 再将状态绑定真实应用、数据库与 Redis 检查点。
-- **与 Java 原版有何差异？** 复用六节点及条件路由。Python 增加了有上限的纠错、静态校验、请求级预算，并在阶段 8 用隔离的 Docker 容器实现真实 npm 构建与 dist 校验。四类素材子图及并行采集属于阶段 9。
+- **与 Java 原版有何差异？** 复用六节点及条件路由。Python 增加了有上限的纠错、静态校验、请求级预算，并在阶段 8 用隔离的 Docker 容器实现真实 npm 构建与 dist 校验，在阶段 9 用独立子图和并行分支实现四类素材采集与聚合。
