@@ -72,3 +72,21 @@ it('rejects a dist with missing entry or missing assets', () => {
     'index.html': '<html><script type="module" src="./assets/a.js"></script></html>',
   })).toThrow('缺少资源')
 })
+
+it('keeps Vue Router history state inside the opaque sandbox', () => {
+  const html = builtSite({
+    'index.html': '<html><body><div id="app"></div></body></html>',
+  })
+  const script = html.slice(html.indexOf('<script>') + 8, html.indexOf('</script>'))
+  const history = {
+    state: null as unknown,
+    replaceState: undefined as undefined | ((state: unknown, title: string, url: string) => void),
+    pushState: undefined as undefined | ((state: unknown, title: string, url: string) => void),
+  }
+  const window = {} as Record<string, unknown>
+  new Function('window', 'history', script)(window, history)
+  history.replaceState?.({ back: null, current: '/' }, '', '#/')
+  expect(history.state).toEqual({ back: null, current: '/' })
+  history.pushState?.({ back: '/', current: '/about' }, '', '#/about')
+  expect(history.state).toEqual({ back: '/', current: '/about' })
+})

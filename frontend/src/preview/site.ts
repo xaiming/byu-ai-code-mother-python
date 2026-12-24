@@ -15,6 +15,16 @@ for (const name of ['localStorage','sessionStorage']) {
     clear: () => data.clear()
   }})
 }
+// An opaque srcdoc cannot update its URL. Vue Router calls history.replaceState
+// during setup and would otherwise abort navigation; keep state in this frame.
+{
+  let state = null
+  try {
+    Object.defineProperty(history, 'state', {get: () => state, configurable: true})
+    history.replaceState = next => { state = next }
+    history.pushState = next => { state = next }
+  } catch {}
+}
 </script>`
 
 function assetName(ref: string) {
