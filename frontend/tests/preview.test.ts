@@ -1,5 +1,7 @@
-import { expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { site } from '../src/preview/site'
+
+afterEach(() => vi.unstubAllGlobals())
 
 it('places the preview policy before any generated scripts', async () => {
   const source = '<html><head><script>window.hello = 1</script></head></html>'
@@ -22,12 +24,26 @@ it('embeds styles and scripts in place without executing markup in the applicati
   expect(html).not.toContain('src=script.js')
 })
 
-it('does not leak Vue component text or project scripts into the outer HTML', async () => {
-  const html = await site({
+it('loads compiler text on demand, retries failures and escapes sandbox inputs', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response('unavailable', { status: 503 }))
+    .mockResolvedValueOnce(new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } }))
+    .mockResolvedValueOnce(new Response('export const compilerTest = true'))
+  vi.stubGlobal('fetch', fetch)
+  const files = {
     'index.html': '<html><div id="app"></div><script type="module" src="/src/main.js"></script></html>',
     'src/App.vue': '<template>hello</template><script>export default {}</script>',
     'src/main.js': 'console.log("</script><div>escape</div>")',
-  }, 'vue_project')
+  }
+  await site(files, 'html')
+  expect(fetch).not.toHaveBeenCalled()
+  await expect(site(files, 'vue_project')).rejects.toThrow('编译器加载失败')
+  await expect(site(files, 'vue_project')).rejects.toThrow('编译器加载失败')
+  const [html, again] = await Promise.all([site(files, 'vue_project'), site(files, 'vue_project')])
+  expect(fetch).toHaveBeenCalledWith('/assets/vue-preview-compiler.txt')
+  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(again).toBe(html)
+  expect(html).toContain('export const compilerTest = true')
   expect(html).not.toContain('src="/src/main.js"')
   expect(html).not.toContain('<div>escape</div>')
   expect(html).toContain('\\u003ctemplate>hello')

@@ -30,7 +30,7 @@ export async function site(files: Record<string, string>, mode: Application['cod
   } else if (mode === 'vue_project') {
     const { boot } = await import('./vue')
     html = html.replace(/<script\b[^>]*?\ssrc\s*=\s*["']?\.?\/?src\/main\.js["']?[^>]*>\s*<\/script\s*>/gi, '')
-    html += boot(files)
+    html += await boot(files)
   }
   return policy + html
 }
