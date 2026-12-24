@@ -3,7 +3,7 @@ import { ref, onMounted } from 'vue'
 import { site } from './preview/site'
 import type { Version } from './api/code'
 
-const props = defineProps<{ version: Version, files: Record<string, string> }>()
+const props = defineProps<{ version: Pick<Version, 'codeGenType'>, files: Record<string, string> }>()
 const source = ref('')
 const error = ref('')
 onMounted(async () => {

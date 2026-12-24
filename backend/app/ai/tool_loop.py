@@ -1,7 +1,7 @@
 """Drive Vue generation with LangChain tool calls and one unpublished draft."""
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 
 from langchain_core.messages import (
@@ -106,7 +106,11 @@ class ToolLoop:
         return False, error
 
     async def run(
-        self, model: ChatOpenAI, context: list[BaseMessage], timeout: int
+        self,
+        model: ChatOpenAI,
+        context: list[BaseMessage],
+        timeout: int,
+        before_call: Callable[[], None] | None = None,
     ) -> AsyncIterator[dict]:
         tools = self.workspace.tools
         bound = model.bind_tools(list(tools.values()))
@@ -115,6 +119,8 @@ class ToolLoop:
         reminded = False
         async with model_request(timeout):
             for _ in range(MAX_ROUNDS):
+                if before_call:
+                    before_call()
                 chunks = []
                 async with aclosing(bound.astream(messages)) as stream:
                     async for chunk in stream:

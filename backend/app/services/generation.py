@@ -10,11 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.concurrency import run_in_threadpool
 
-from app.ai.code_parser import FileStream, validate_project
+from app.ai.code_parser import validate_project
 from app.ai.codegen import code_messages
+from app.ai.draft import Draft
 from app.ai.memory import Conversation
-from app.ai.models import generate
-from app.ai.tool_loop import ToolLoop
 from app.core.auth import unauthorized
 from app.core.config import Settings
 from app.models import Application, ChatTurn, Generation, User
@@ -142,38 +141,22 @@ class Generator:
                 mode, app.init_prompt, instruction, original, history
             )
             yield {"event": "start", "mode": mode, "baseVersion": previous}
-            summary = ""
-            if mode == "vue_project":
-                loop = ToolLoop(original)
-                async with aclosing(loop.run(self.model, context, timeout)) as output:
-                    async for event in output:
-                        yield event
-                files = loop.workspace.files
-                answer = loop.answer
-                summary = loop.summary
-            else:
-                parser = FileStream(mode)
-                async with aclosing(
-                    generate(self.model, context, True, timeout)
-                ) as output:
-                    async for text in output:
-                        for event in parser.feed(text):
-                            yield event
-                for event in parser.finish():
+            draft = Draft(mode, original)
+            async with aclosing(draft.run(self.model, context, timeout)) as output:
+                async for event in output:
                     yield event
-                answer = parser.answer()
-                files = parser.files
-                if answer is None:
-                    validate_project(mode, files)
+            answer = draft.answer
+            if answer is None:
+                validate_project(mode, draft.files)
             # Once the full project is validated, finish publication on disconnect.
             with anyio.CancelScope(shield=True):
                 version = await self.save(
                     instruction,
-                    files,
+                    draft.files,
                     previous,
                     history[-1].id if history else None,
                     answer,
-                    summary,
+                    draft.summary,
                 )
         if version is None:
             yield {"event": "done", "version": None, "answer": answer}

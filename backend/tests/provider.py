@@ -7,7 +7,7 @@ from threading import Thread
 
 
 @contextmanager
-def local_provider(stream_script=None):
+def local_provider(stream_script=None, completion_script=None):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -61,7 +61,8 @@ def local_provider(stream_script=None):
                     self.wfile.flush()
                 self.wfile.write(b"data: [DONE]\n\n")
             else:
-                self.wfile.write(encode("已记住", "stop"))
+                answer = completion_script(payload) if completion_script else "已记住"
+                self.wfile.write(encode(answer, "stop"))
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         thread = Thread(target=server.serve_forever, daemon=True)

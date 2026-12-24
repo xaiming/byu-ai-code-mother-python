@@ -20,7 +20,7 @@ export async function* streamEvents(response: Response) {
         const data = JSON.parse(json)
         if (event === 'error') throw new Error(data.message || '请求中断')
         yield { event, data }
-        if (event === 'done') return
+        if (event === 'done' || event === 'workflow_completed' || event === 'workflow_error') return
       }
     }
     throw new Error('连接中断，请刷新查看已保存的结果')

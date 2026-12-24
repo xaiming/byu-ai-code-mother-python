@@ -1,0 +1,102 @@
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Annotated, Literal, TypedDict
+from uuid import uuid4
+
+from fastapi import HTTPException
+from langchain_openai import ChatOpenAI
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from app.core.config import Settings
+from app.schemas import CodeType, Input
+
+
+class WorkflowRequest(Input):
+    original_prompt: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)
+    ]
+    code_gen_type: CodeType | Literal["auto"] = "auto"
+    enhance: bool = True
+
+
+class ImageResource(TypedDict):
+    category: str
+    description: str
+    url: str
+
+
+type Issue = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
+
+
+class QualityResult(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    is_valid: bool
+    errors: list[Issue] = Field(max_length=12)
+    suggestions: list[Issue] = Field(default_factory=list, max_length=12)
+
+
+class WorkflowState(TypedDict):
+    user_id: int
+    app_id: int | None
+    thread_id: str
+    run_id: str
+    base_version: int | None
+    original_prompt: str
+    enhanced_prompt: str
+    enhance: bool
+    generation_type: CodeType | None
+    image_list: list[ImageResource]
+    draft_files: dict[str, str]
+    generated_code_dir: str | None
+    quality_result: QualityResult | None
+    build_status: Literal["pending", "skipped", "not_configured", "built", "failed"]
+    build_result_dir: str | None
+    retry_count: int
+    current_step: str
+    status: Literal["running", "completed", "failed"]
+    error_message: str
+    warnings: list[str]
+
+
+def initial_state(body: WorkflowRequest, user_id: int) -> WorkflowState:
+    run_id = uuid4().hex
+    return WorkflowState(
+        user_id=user_id,
+        app_id=None,
+        base_version=None,
+        thread_id=run_id,
+        run_id=run_id,
+        original_prompt=body.original_prompt,
+        enhanced_prompt=body.original_prompt,
+        enhance=body.enhance,
+        generation_type=None if body.code_gen_type == "auto" else body.code_gen_type,
+        image_list=[],
+        draft_files={},
+        generated_code_dir=None,
+        quality_result=None,
+        build_status="pending",
+        build_result_dir=None,
+        retry_count=0,
+        current_step="start",
+        status="running",
+        error_message="",
+        warnings=[],
+    )
+
+
+@dataclass
+class Services:
+    """Mutable call budget belongs to one run, never to the compiled graph."""
+
+    settings: Settings
+    chat: ChatOpenAI
+    code: ChatOpenAI
+    builder: Callable[[dict[str, str]], Awaitable[str]] | None = None
+    calls: int = 0
+
+    def charge(self):
+        if self.calls >= self.settings.workflow_max_model_calls:
+            raise HTTPException(429, "工作流已达到模型调用次数上限")
+        self.calls += 1

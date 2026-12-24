@@ -150,6 +150,11 @@ dialog::backdrop { background: #14183266; }
 }
 .member + .member { border-top: 1px solid #edf0f5; }
 .member strong { color: #25293c; }
+@media (max-width: 1060px) {
+  .topbar { gap: 16px; }
+  .identity b { display: none; }
+  nav { gap: 14px; }
+}
 @media (max-width: 900px) {
   .cards { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .topbar { padding: 0 4%; gap: 18px; }
@@ -159,11 +164,13 @@ dialog::backdrop { background: #14183266; }
   .login aside { padding: 45px 25px 0; }
   .login aside img { margin: auto -25px 30px; width: calc(100% + 50px); }
 }
-@media (max-width: 740px) {
+@media (max-width: 840px) {
   .topbar { height: auto; flex-wrap: wrap; padding: 15px 4%; gap: 16px; }
   nav { order: 3; width: 100%; gap: 20px; overflow-x: auto; }
   nav a { font-size: 13px; white-space: nowrap; }
   nav svg { display: none; }
+}
+@media (max-width: 740px) {
   .login { display: block; margin: 28px auto; max-width: 450px; }
   .login aside { position: relative; padding: 28px; }
   .login aside h1 { margin: 0; font-size: 22px; }

@@ -16,7 +16,7 @@ export interface Project {
 }
 
 interface Result { version: Version | null, answer?: string }
-const toolLabels: Record<string, string> = {
+export const toolLabels: Record<string, string> = {
   readDir: '查看目录', readFile: '读取文件', writeFile: '写入文件',
   modifyFile: '修改文件', deleteFile: '删除文件', exit: '校验工程',
 }

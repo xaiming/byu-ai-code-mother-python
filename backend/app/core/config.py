@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     chat_memory_ttl: int = Field(default=604800, ge=60)
     codegen_timeout_seconds: int = Field(default=300, ge=1, le=900)
     codegen_max_tokens: int = Field(default=16000, ge=1, lt=20000)
+    workflow_max_retries: int = Field(default=3, ge=0, le=6)
+    workflow_timeout_seconds: int = Field(default=600, ge=1, le=1800)
+    workflow_max_model_calls: int = Field(default=48, ge=1, le=150)
+    workflow_enhance: bool = True
 
     @property
     def chat_configured(self) -> bool:
