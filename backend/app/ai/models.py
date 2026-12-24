@@ -1,13 +1,14 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import aclosing
+from contextlib import aclosing, asynccontextmanager
 
 from fastapi import HTTPException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from openai import APITimeoutError, AuthenticationError, RateLimitError
 
+from app.ai.code_parser import InvalidProject
 from app.core.config import Settings
 from app.schemas import TurnView
 
@@ -54,27 +55,12 @@ def messages(prompt: str, turns: list[TurnView], question: str) -> list[BaseMess
     return result
 
 
-async def generate(
-    model: ChatOpenAI, context: list[BaseMessage], stream: bool, timeout: int
-) -> AsyncIterator[str]:
-    """Only a normal completion may be added to the conversation."""
+@asynccontextmanager
+async def model_request(timeout: int):
     try:
         async with asyncio.timeout(timeout):
-            if stream:
-                finish = None
-                async with aclosing(model.astream(context)) as chunks:
-                    async for chunk in chunks:
-                        finish = chunk.response_metadata.get("finish_reason") or finish
-                        if chunk.text:
-                            yield chunk.text
-            else:
-                reply = await model.ainvoke(context)
-                finish = reply.response_metadata.get("finish_reason")
-                if reply.text:
-                    yield reply.text
-            if finish != "stop":
-                raise HTTPException(502, "模型回复未完整结束，请缩短问题后重试")
-    except HTTPException:
+            yield
+    except (HTTPException, InvalidProject):
         raise
     except (TimeoutError, APITimeoutError) as exc:
         raise HTTPException(504, "模型响应超时，请重试") from exc
@@ -87,3 +73,24 @@ async def generate(
         raise HTTPException(
             502, "模型调用失败，请检查服务地址、模型和账户额度"
         ) from exc
+
+
+async def generate(
+    model: ChatOpenAI, context: list[BaseMessage], stream: bool, timeout: int
+) -> AsyncIterator[str]:
+    """Only a normal completion may be added to the conversation."""
+    async with model_request(timeout):
+        if stream:
+            finish = None
+            async with aclosing(model.astream(context)) as chunks:
+                async for chunk in chunks:
+                    finish = chunk.response_metadata.get("finish_reason") or finish
+                    if chunk.text:
+                        yield chunk.text
+        else:
+            reply = await model.ainvoke(context)
+            finish = reply.response_metadata.get("finish_reason")
+            if reply.text:
+                yield reply.text
+        if finish != "stop":
+            raise HTTPException(502, "模型回复未完整结束，请缩短问题后重试")

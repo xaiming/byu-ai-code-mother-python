@@ -73,7 +73,7 @@ def test_parser_roundtrip(mode, step):
         parts = [e for e in events if e["path"] == name]
         assert parts[0]["event"] == "file_start" and parts[-1]["event"] == "file_end"
         assert "".join(e["text"] for e in parts[1:-1]) == text
-    assert "调用一次 `exit`" not in system_prompt(mode)
+    assert ("调用一次 `exit`" in system_prompt(mode)) == (mode == "vue_project")
 
 
 @pytest.mark.parametrize(
@@ -170,9 +170,44 @@ class CodeModel:
         self.raw = SAMPLES["html"][0]
         self.finish = "stop"
         self.calls = []
+        self.steps = []
+
+    def bind_tools(self, tools):
+        assert {t.name for t in tools} == {
+            "readDir",
+            "readFile",
+            "writeFile",
+            "modifyFile",
+            "deleteFile",
+            "exit",
+        }
+        return self
+
+    def create_vue(self, files=VUE):
+        self.steps = [
+            (
+                "生成页面",
+                [
+                    ("writeFile", {"relativeFilePath": path, "content": text})
+                    for path, text in files.items()
+                ],
+            ),
+            ("已生成页面。", [("exit", {})]),
+        ]
 
     async def astream(self, messages):
-        self.calls.append(messages)
+        self.calls.append(list(messages))
+        if self.steps:
+            text, tools = self.steps.pop(0)
+            yield AIMessageChunk(
+                content=text,
+                tool_calls=[
+                    {"name": name, "args": args, "id": f"call_{len(self.calls)}_{i}"}
+                    for i, (name, args) in enumerate(tools)
+                ],
+                response_metadata={"finish_reason": "tool_calls" if tools else "stop"},
+            )
+            return
         for i in range(0, len(self.raw), 9):
             yield AIMessageChunk(content=self.raw[i : i + 9])
         yield AIMessageChunk(
@@ -220,6 +255,8 @@ async def test_generation_roundtrip(app, client, owner, model):
     for mode, (raw, expected) in SAMPLES.items():
         path = await new_app(client, mode)
         model.raw = raw
+        if mode == "vue_project":
+            model.create_vue()
         events = await run(client, path, {"baseVersion": None})
         assert events[0][0] == "start"
         assert events[-1][0] == "done", events[-1]
@@ -244,22 +281,161 @@ async def test_generation_roundtrip(app, client, owner, model):
 @pytest.mark.anyio
 async def test_versions_and_vue_partial_edit(client, owner, model):
     path = await new_app(client, "vue_project")
-    model.raw = SAMPLES["vue_project"][0]
+    model.create_vue()
     first = (await run(client, path))[-1][1]["version"]["id"]
     change = {"src/pages/Home.vue": "<template>修改后</template>\n"}
-    model.raw = blocks(change)
+    target = {"relativeFilePath": "src/pages/Home.vue"}
+    model.steps = [
+        ("", [("readDir", {})]),
+        ("", [("readFile", target)]),
+        (
+            "",
+            [
+                (
+                    "modifyFile",
+                    {**target, "oldContent": "初始页", "newContent": "修改后"},
+                )
+            ],
+        ),
+        ("已更新主页。", [("exit", {})]),
+    ]
     events = await run(client, path, {"message": "修改主页", "baseVersion": first})
     assert events[-1][0] == "done"
-    assert json.loads(model.calls[-1][1].content)["当前文件"] == VUE
+    assert "当前文件" not in json.loads(model.calls[-1][1].content)
+    assert model.calls[-2][-1].content == VUE["src/pages/Home.vue"]
+    assert model.calls[-2][-1].tool_call_id == "call_4_0"
+    history = (await client.get(path.replace("/code", "/chat/history"))).json()
+    assert "已更新主页。" in history["data"]["items"][-1]["answer"]
     assert (await client.get(path)).json()["data"]["files"] == VUE | change
     assert (await client.get(path, params={"version": first})).json()["data"][
         "files"
     ] == VUE
     assert (await run(client, path, {"baseVersion": first}))[-1][1]["code"] == 40900
-    assert len(model.calls) == 2
+    assert len(model.calls) == 6
     assert (await client.get(path + "/versions?size=1&page=2")).json()["data"]["items"][
         0
     ]["id"] == first
+
+
+@pytest.mark.anyio
+async def test_vue_recovers_invalid_exit_and_edit_and_deletes(client, owner, model):
+    path = await new_app(client, "vue_project")
+    home = "src/pages/Home.vue"
+    extra = "src/unused.js"
+    files = {name: text for name, text in VUE.items() if name != home}
+    model.create_vue(files | {extra: "export default 1"})
+    model.steps.extend(
+        [
+            ("", [("writeFile", {"relativeFilePath": home, "content": VUE[home]})]),
+            ("完成", [("exit", {})]),
+        ]
+    )
+    first = await run(client, path)
+    assert first[-1][0] == "done"
+    assert model.calls[2][-1].status == "error"
+    assert "本地文件" in model.calls[2][-1].content
+    target = {"relativeFilePath": home}
+    unused = {"relativeFilePath": extra}
+    model.steps = [
+        ("", [("readFile", target), ("readFile", unused)]),
+        (
+            "",
+            [
+                ("deleteFile", unused),
+                ("modifyFile", {**target, "oldContent": "不存在", "newContent": "新"}),
+            ],
+        ),
+        ("", [("readFile", target)]),
+        ("", [("modifyFile", {**target, "oldContent": "初始页", "newContent": "新"})]),
+        ("完成", [("exit", {})]),
+    ]
+    events = await run(client, path, {"message": "更名并移除无用文件"})
+    assert ("file_delete", {"path": extra}) in events
+    assert events[-1][0] == "done"
+    assert any(name == "tool_end" and not data["ok"] for name, data in events)
+    assert (await client.get(path)).json()["data"]["files"] == VUE | {
+        home: VUE[home].replace("初始页", "新")
+    }
+    assert extra in (await client.get(path + "?version=1")).json()["data"]["files"]
+
+
+@pytest.mark.anyio
+async def test_vue_other_owner_cannot_use_tools_or_read_files(client, owner, model):
+    path = await new_app(client, "vue_project")
+    model.create_vue()
+    await run(client, path)
+    _, headers = await signup(client, "another_user")
+    client.headers.update(headers)
+    assert (await client.post(path + "/generate", json={})).status_code == 404
+    assert (await client.get(path + "?version=1")).status_code == 404
+    assert len(model.calls) == 2
+    other = await new_app(client, "vue_project")
+    model.steps = [
+        (
+            "",
+            [
+                ("readFile", {"relativeFilePath": "src/pages/Home.vue", "appId": 1}),
+                ("readFile", {"relativeFilePath": "src/pages/Home.vue"}),
+                ("readDir", {"relativeDirPath": "../../1/1/versions/1"}),
+                ("runShell", {}),
+            ],
+        ),
+        ("没有文件。", []),
+    ]
+    events = await run(client, other)
+    assert events[-1] == ("done", {"answer": "没有文件。", "version": None})
+    assert all(m.status == "error" for m in model.calls[-1][-4:])
+    assert "初始页" not in str(model.calls[-1])
+    assert (await client.get(other + "/versions")).json()["data"]["total"] == 0
+
+
+@pytest.mark.anyio
+async def test_vue_no_publication_after_unresolved_failures_or_missing_exit(
+    client, owner, model
+):
+    path = await new_app(client, "vue_project")
+    model.create_vue()
+    await run(client, path)
+    extra = ("writeFile", {"relativeFilePath": "src/new.js", "content": "export {}"})
+    model.steps = [("", [extra]), ("已写入", []), ("已完成", [])]
+    assert (await run(client, path))[-1][0] == "error"
+    model.steps = [
+        ("", [extra, ("deleteFile", {"relativeFilePath": "src/App.vue"})]),
+        *[("", [("exit", {})]) for _ in range(5)],
+    ]
+    assert (await run(client, path))[-1][0] == "error"
+    assert (await client.get(path)).json()["data"]["files"] == VUE
+    assert (await client.get(path + "/versions")).json()["data"]["total"] == 1
+    history = (await client.get(path.replace("/code", "/chat/history"))).json()
+    assert len(history["data"]["items"]) == 1
+
+
+@pytest.mark.anyio
+async def test_vue_cancel_after_writes_drops_draft(
+    app, client, owner, model, monkeypatch
+):
+    path = await new_app(client, "vue_project")
+    model.create_vue()
+    stream = model.astream
+    waiting = asyncio.Event()
+
+    async def slow(messages):
+        if len(messages) == 2:
+            async for part in stream(messages):
+                yield part
+            return
+        waiting.set()
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(model, "astream", slow)
+    task = asyncio.create_task(run(client, path))
+    await asyncio.wait_for(waiting.wait(), 3)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert (await client.get(path)).json()["data"]["files"] == {}
+    assert (await client.get(path + "/versions")).json()["data"]["total"] == 0
+    assert not await app.state.redis.exists(Conversation(owner, 1).key + ":lock")
 
 
 @pytest.mark.anyio

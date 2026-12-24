@@ -88,18 +88,30 @@ def check_vue_imports(files: dict[str, str]) -> None:
                 raise InvalidProject("Vue 工程引用了未生成的本地文件")
 
 
-def validate_project(mode: CodeType, files: dict[str, str]) -> None:
+def validate_files(files: dict[str, str]) -> None:
+    """Check a partial tree before accepting a change, including Windows aliases."""
     if (
         not 1 <= len(files) <= MAX_FILES
         or sum(len(v.encode()) for v in files.values()) > MAX_BYTES
     ):
         raise InvalidProject("文件数量或项目大小超出限制")
     names = set()
+    directories = {}
     for name, content in files.items():
         check_path(name)
+        for parent in PurePosixPath(name).parents:
+            key = str(parent).casefold()
+            if directories.setdefault(key, parent) != parent:
+                raise InvalidProject("目录名的大小写不一致")
         if name.casefold() in names or not content.strip() or "\0" in content:
             raise InvalidProject("文件重复、为空或包含无效字符")
         names.add(name.casefold())
+    if names.intersection(directories):
+        raise InvalidProject("文件和目录不能同名")
+
+
+def validate_project(mode: CodeType, files: dict[str, str]) -> None:
+    validate_files(files)
     html = files.get("index.html", "")
     if not re.search(r"<html\b", html, re.I) or not re.search(
         r"</html\s*>", html, re.I

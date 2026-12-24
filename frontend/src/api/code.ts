@@ -16,17 +16,32 @@ export interface Project {
 }
 
 interface Result { version: Version | null, answer?: string }
+const toolLabels: Record<string, string> = {
+  readDir: '查看目录', readFile: '读取文件', writeFile: '写入文件',
+  modifyFile: '修改文件', deleteFile: '删除文件', exit: '校验工程',
+}
 
 export async function generateCode(
   id: number, message: string, baseVersion: number | null, signal: AbortSignal,
   onFile: (path: string) => void, onText: (path: string, text: string) => void,
   onAnswer?: (text: string) => void,
+  onTool?: (status: string) => void, onDelete?: (path: string) => void,
 ): Promise<Result> {
   const response = await request('/apps/' + id + '/code/generate', 'POST', { message, baseVersion }, signal)
   let current = ''
+  let finished = 0
   for await (const { event, data } of streamEvents(response)) {
     if (event === 'answer_delta' && !current && typeof data.text === 'string') {
       onAnswer?.(data.text)
+    } else if (event === 'tool_start' && !current && typeof data.name === 'string') {
+      onTool?.('正在' + (toolLabels[data.name] ?? '处理文件') + '…')
+    } else if (event === 'tool_end' && !current && typeof data.ok === 'boolean' && typeof data.name === 'string') {
+      const label = toolLabels[data.name] ?? '工具调用'
+      onTool?.(data.ok
+        ? `已完成 ${++finished} 步 · ${label} ${data.path || ''}`.trim()
+        : `${label}失败，正在尝试修正。\n${data.message || ''}`)
+    } else if (event === 'file_delete' && !current && typeof data.path === 'string') {
+      onDelete?.(data.path)
     } else if (event === 'file_start' && !current && typeof data.path === 'string') {
       current = data.path
       onFile(current)

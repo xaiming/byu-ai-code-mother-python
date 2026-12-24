@@ -57,6 +57,29 @@ it('preserves text answers and creates no files', async () => {
   expect(callback).not.toHaveBeenCalled()
 })
 
+it('handles tool retries, replacement and deletion in the draft', async () => {
+  const file = { path: 'src/App.vue' }
+  mockStream(
+    ['tool_start', { name: 'modifyFile' }],
+    ['tool_end', { name: 'modifyFile', ok: false, message: '请重新读取' }],
+    ['file_start', file], ['file_delta', { ...file, text: '修改后' }], ['file_end', file],
+    ['tool_end', { name: 'modifyFile', ok: true, ...file }],
+    ['file_delete', { path: 'src/old.css' }],
+    ['tool_end', { name: 'deleteFile', ok: true, path: 'src/old.css' }],
+    ['tool_end', { name: 'exit', ok: true }],
+    ['done', { version: { id: 2 } }],
+  )
+  const files: Record<string, string> = { 'src/App.vue': '旧内容', 'src/old.css': '旧样式' }
+  const progress: string[] = []
+  await generateCode(1, '修改', 1, signal,
+    path => { files[path] = '' }, (path, text) => { files[path] += text },
+    undefined, status => progress.push(status), path => { delete files[path] })
+  expect(files).toEqual({ 'src/App.vue': '修改后' })
+  expect(progress[0]).toContain('正在修改文件')
+  expect(progress[1]).toContain('请重新读取')
+  expect(progress.at(-1)).toBe('已完成 3 步 · 校验工程')
+})
+
 it('groups files under unique full directory paths', () => {
   const tree = fileTree(['src/pages/B.vue', 'index.html', 'src/pages/A.vue', 'src/main.js'])
   expect(tree.map(row => row.path)).toEqual([

@@ -7,7 +7,7 @@ from threading import Thread
 
 
 @contextmanager
-def local_provider():
+def local_provider(stream_script=None):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -31,7 +31,9 @@ def local_provider():
                 choice = {
                     "index": 0,
                     "finish_reason": finish,
-                    "delta" if stream else "message": {
+                    "delta" if stream else "message": text
+                    if isinstance(text, dict)
+                    else {
                         "role": "assistant",
                         "content": text,
                     },
@@ -49,7 +51,12 @@ def local_provider():
                 ).encode()
 
             if stream:
-                for text, finish in [("蓝", None), ("色", None), ("", "stop")]:
+                frames = (
+                    stream_script(len(requests))
+                    if stream_script
+                    else [("蓝", None), ("色", None), ("", "stop")]
+                )
+                for text, finish in frames:
                     self.wfile.write(b"data: " + encode(text, finish) + b"\n\n")
                     self.wfile.flush()
                 self.wfile.write(b"data: [DONE]\n\n")

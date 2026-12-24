@@ -135,6 +135,14 @@ async function generate() {
         }
       },
       text => { answer += text; progress.value = answer },
+      status => {
+        answer = ''
+        progress.value = status
+      },
+      path => {
+        delete draft.value[path]
+        if (selected.value === path) select(Object.keys(draft.value)[0] ?? '', true)
+      },
     )
     if (result.version) {
       progress.value = '正在准备网站预览…'

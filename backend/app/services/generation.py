@@ -14,6 +14,7 @@ from app.ai.code_parser import FileStream, validate_project
 from app.ai.codegen import code_messages
 from app.ai.memory import Conversation
 from app.ai.models import generate
+from app.ai.tool_loop import ToolLoop
 from app.core.auth import unauthorized
 from app.core.config import Settings
 from app.models import Application, ChatTurn, Generation, User
@@ -72,6 +73,7 @@ class Generator:
         previous: int | None,
         previous_turn: int | None,
         answer: str | None,
+        summary: str,
     ) -> VersionView | None:
         async with self.sessions.begin() as db:
             app = await find_owned(db, self.app.user_id, self.app.id, lock=True)
@@ -108,9 +110,8 @@ class Generator:
             db.add(row)
             await db.flush()
             action = "更新" if previous else "生成"
-            turn.answer = (
-                f"已{action}网站，共 {len(files)} 个文件。已保存版本 #{row.id}。"
-            )
+            description = summary or f"已{action}网站，共 {len(files)} 个文件。"
+            turn.answer = f"{description} 已保存版本 #{row.id}。"
             await db.flush()
             await run_in_threadpool(
                 write_version, self.settings.workspace_root, app, row, files
@@ -140,18 +141,30 @@ class Generator:
             context = code_messages(
                 mode, app.init_prompt, instruction, original, history
             )
-            parser = FileStream(mode)
             yield {"event": "start", "mode": mode, "baseVersion": previous}
-            async with aclosing(generate(self.model, context, True, timeout)) as output:
-                async for text in output:
-                    for event in parser.feed(text):
+            summary = ""
+            if mode == "vue_project":
+                loop = ToolLoop(original)
+                async with aclosing(loop.run(self.model, context, timeout)) as output:
+                    async for event in output:
                         yield event
-            for event in parser.finish():
-                yield event
-            answer = parser.answer()
-            files = original | parser.files if mode == "vue_project" else parser.files
-            if answer is None:
-                validate_project(mode, files)
+                files = loop.workspace.files
+                answer = loop.answer
+                summary = loop.summary
+            else:
+                parser = FileStream(mode)
+                async with aclosing(
+                    generate(self.model, context, True, timeout)
+                ) as output:
+                    async for text in output:
+                        for event in parser.feed(text):
+                            yield event
+                for event in parser.finish():
+                    yield event
+                answer = parser.answer()
+                files = parser.files
+                if answer is None:
+                    validate_project(mode, files)
             # Once the full project is validated, finish publication on disconnect.
             with anyio.CancelScope(shield=True):
                 version = await self.save(
@@ -160,6 +173,7 @@ class Generator:
                     previous,
                     history[-1].id if history else None,
                     answer,
+                    summary,
                 )
         if version is None:
             yield {"event": "done", "version": None, "answer": answer}
