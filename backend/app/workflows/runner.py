@@ -56,6 +56,8 @@ async def run_workflow(state: WorkflowState, services: Services) -> AsyncIterato
                 "enhanced_prompt": final["enhanced_prompt"],
                 "quality_result": final["quality_result"].model_dump(),
                 "build_status": final["build_status"],
+                "dist": final.get("dist_files"),
+                "build_result": final.get("build_result"),
                 "warnings": final["warnings"],
                 "retry_count": final["retry_count"],
                 "model_calls": services.calls,

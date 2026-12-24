@@ -8,6 +8,7 @@ from tempfile import NamedTemporaryFile
 
 from app.ai.code_parser import MAX_BYTES, validate_files
 from app.models import Application
+from app.services.vue_builder import MAX_DIST, validate_dist
 from app.services.workspaces import code_directory
 
 
@@ -23,8 +24,17 @@ def directory(root: Path, app: Application, run_id: str):
     return base
 
 
-def store(root: Path, app: Application, run_id: str, files: dict[str, str]) -> str:
-    if files:
+def store(
+    root: Path,
+    app: Application,
+    run_id: str,
+    files: dict[str, str],
+    *,
+    dist: bool = False,
+) -> str:
+    if dist:
+        validate_dist(files)
+    elif files:
         validate_files(files)
     base = directory(root, app, run_id)
     data = json.dumps(files, ensure_ascii=False, sort_keys=True).encode()
@@ -37,20 +47,24 @@ def store(root: Path, app: Application, run_id: str, files: dict[str, str]) -> s
     return ref
 
 
-def load(root: Path, app: Application, run_id: str, ref: str) -> dict[str, str]:
+def load(
+    root: Path, app: Application, run_id: str, ref: str, *, dist: bool = False
+) -> dict[str, str]:
     if not re.fullmatch("[a-f0-9]{64}", ref):
         raise ValueError("草稿编号错误")
     target = directory(root, app, run_id) / (ref + ".json")
     if (
         target.is_symlink()
         or not target.is_file()
-        or target.stat().st_size > 7 * MAX_BYTES
+        or target.stat().st_size > 7 * (MAX_DIST if dist else MAX_BYTES)
     ):
         raise OSError("草稿不可用")
     data = target.read_bytes()
     if sha256(data).hexdigest() != ref:
         raise ValueError("草稿摘要不匹配")
     files = json.loads(data)
-    if files:
+    if dist:
+        validate_dist(files)
+    elif files:
         validate_files(files)
     return files

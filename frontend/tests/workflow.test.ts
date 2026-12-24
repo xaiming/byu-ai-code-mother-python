@@ -40,17 +40,45 @@ it('keeps quality history and finishes with the reviewed version only', async ()
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(input)
 })
 
-it('shows pending Vue build honestly and records tool errors', async () => {
+it('records Vue build logs, the built dist and tool errors', async () => {
+  const result = {
+    status: 'built', phase: 'validate', durationMs: 35,
+    log: 'npm install\nvite build', fileCount: 2, size: 100,
+  }
+  const dist = { 'index.html': '<html><script src="./assets/a.js"></script></html>', 'assets/a.js': 'x' }
   feed(
     ['tool_end', { ok: false, message: '片段不唯一' }],
-    ['build_completed', { build_status: 'not_configured' }],
-    ['node_completed', { node: 'project_builder', build_status: 'not_configured', warnings: [] }],
-    ['workflow_completed', { generation_type: 'vue_project', files: { 'index.html': '<html></html>' } }],
+    ['build_log', { phase: 'install', text: 'npm install' }],
+    ['build_log', { phase: 'build', text: 'vite build' }],
+    ['build_completed', { build_status: 'built', result }],
+    ['node_completed', { node: 'project_builder', build_status: 'built', warnings: [] }],
+    ['workflow_completed', { generation_type: 'vue_project', files: { 'index.html': '<html></html>' }, build_status: 'built', dist }],
   )
   const run = emptyRun()
   await executeWorkflow(run, input, new AbortController().signal)
-  expect(run.completed.project_builder).toBe('待接入')
+  expect(run.completed.project_builder).toBe('已构建')
   expect(run.messages).toContain('片段不唯一')
+  expect(run.messages).toContain('构建成功 · 2 个文件')
+  expect(run.buildLog).toBe('npm install\nvite build')
+  expect(run.buildResult).toEqual(result)
+  expect(run.dist).toEqual(dist)
+})
+
+it('reports a failed Vue build instead of marking it built', async () => {
+  const result = { status: 'failed', phase: 'build', durationMs: 8, log: 'src/App.vue', message: 'Vue 编译失败' }
+  feed(
+    ['build_log', { phase: 'build', text: 'vite build' }],
+    ['build_completed', { build_status: 'failed', result }],
+    ['workflow_error', { message: 'Vue 编译失败', status_code: 422 }],
+  )
+  const run = emptyRun()
+  await executeWorkflow(run, input, new AbortController().signal)
+  expect(run.state).toBe('failed')
+  expect(run.error).toBe('Vue 编译失败')
+  expect(run.buildResult).toEqual(result)
+  expect(run.buildLog).toBe('vite build')
+  expect(run.messages).toContain('构建失败：Vue 编译失败')
+  expect(run.completed.project_builder).toBeUndefined()
 })
 
 it('stops on cancellation, workflow errors, missing output or interrupted streams', async () => {

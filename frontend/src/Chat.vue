@@ -42,6 +42,11 @@ watch(() => props.progress, async () => {
             <summary>执行详情 · {{ item.intent === 'CHAT' ? '对话' : '质检通过' }}</summary>
             <p>模型调用 {{ item.modelCalls }} 次 · 自动修复 {{ item.retryCount }} 次</p>
             <p v-for="hint in item.qualityResult?.suggestions" :key="hint">{{ hint }}</p>
+            <details v-if="item.buildResult">
+              <summary>Vue 构建 · {{ item.buildResult.status === 'built' ? `成功（${item.buildResult.fileCount ?? 0} 个文件）` : '失败' }}</summary>
+              <p v-if="item.buildResult.message">{{ item.buildResult.message }}</p>
+              <pre v-if="item.buildResult.log">{{ item.buildResult.log }}</pre>
+            </details>
             <p v-if="item.runId === task?.runId && logs.length">{{ logs.join('\n') }}</p>
           </details>
         </div></div>
@@ -97,6 +102,7 @@ small { margin-left: auto; }
 details { margin-top: 8px; padding: 7px 11px; border-radius: 10px; background: #f6f6fc; color: #59617a; font-size: 13px; }
 summary { cursor: pointer; color: #5a47c7; }
 details p { margin: 5px 0; }
+details pre { margin: 5px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 Consolas, monospace; }
 .error { margin: 0 16px 8px; overflow-wrap: anywhere; }
 form, .latest { margin: 0 13px 13px; }
 form { padding: 11px; border: 1px solid #dcdfea; border-radius: 14px; }

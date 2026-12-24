@@ -11,7 +11,7 @@ from app.models import Application, ChatTurn, Generation
 from app.workflows.basic import basic_graph
 from app.workflows.runner import graph, run_workflow
 from app.workflows.state import Services, WorkflowRequest, initial_state
-from tests.helpers import signup
+from tests.helpers import DIST, fake_vue_build, signup
 from tests.provider import local_provider
 from tests.test_codegen import SAMPLES, VUE, CodeModel
 
@@ -81,6 +81,7 @@ async def test_workflow_modes(mode):
     svc = services()
     if mode == "vue_project":
         svc.code.create_vue()
+        svc.builder = fake_vue_build
     else:
         svc.code.raw = SAMPLES[mode][0]
     events = await collect(svc, mode)
@@ -104,10 +105,18 @@ async def test_workflow_modes(mode):
     ]
     if mode == "vue_project":
         steps.append("project_builder")
-        assert final["build_status"] == "not_configured"
+        assert final["build_status"] == "built"
+        assert final["dist"] == DIST
+        assert final["build_result"]["status"] == "built"
+        assert any(e["event"] == "build_log" for e in events)
+        assert any(
+            e["event"] == "build_completed" and e["build_status"] == "built"
+            for e in events
+        )
         assert any(e["event"] == "tool_end" for e in events)
     else:
         assert final["build_status"] == "skipped"
+        assert final["dist"] is None
     for kind in ("node_started", "node_completed"):
         assert [e["node"] for e in events if e["event"] == kind] == steps
 
@@ -160,14 +169,23 @@ async def test_vue_fix_uses_tools_and_only_builds_after_passing():
         ]
     )
     builds = []
+    stored = []
 
-    async def build(files):
+    async def build(settings, files, emit):
         builds.append(files)
-        return "dist"
+        emit({"event": "build_completed", "build_status": "built", "result": {}})
+        return DIST.copy(), {"status": "built", "log": "ok"}
+
+    async def store(dist):
+        stored.append(dist)
+        return "dist-ref"
 
     svc.builder = build
+    svc.store_dist = store
     final = await graph.ainvoke(initial("vue_project"), context=svc)
-    assert final["status"] == "completed" and final["build_result_dir"] == "dist"
+    assert final["status"] == "completed" and final["build_result_dir"] == "dist-ref"
+    assert stored == [DIST] and "dist_files" not in final
+    assert final["build_result"] == {"status": "built", "log": "ok"}
     assert len(builds) == 1 and "收藏" in builds[0]["src/pages/Home.vue"]
     assert "缺少收藏按钮" in svc.code.calls[-1][1].content
     assert final["draft_files"]["src/main.js"] == VUE["src/main.js"]
@@ -178,7 +196,7 @@ async def test_builder_failure_is_not_success():
     svc = services()
     svc.code.create_vue()
 
-    async def build(files):
+    async def build(settings, files, emit):
         raise OSError("secret path")
 
     svc.builder = build

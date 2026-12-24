@@ -1,6 +1,7 @@
 import { request, types } from './client'
 import { streamEvents } from './events'
 import { toolLabels } from './code'
+import type { BuildResult } from './runs'
 
 export const steps = {
   image_collector: '收集图片素材', prompt_enhancer: '增强提示词', router: '选择生成方案',
@@ -21,6 +22,9 @@ export interface Run {
   warnings: string[]
   reviews: Review[]
   files: Record<string,string>
+  dist: Record<string,string> | null
+  buildLog: string
+  buildResult: BuildResult | null
   selected: string
   note: string
   error: string
@@ -31,7 +35,8 @@ export interface Run {
 export function emptyRun(): Run {
   return {
     state: 'idle', completed: {}, images: [], enhanced: '', messages: [], warnings: [],
-    reviews: [], files: {}, selected: '', note: '', error: '', retry: 0, maxRetries: 0,
+    reviews: [], files: {}, dist: null, buildLog: '', buildResult: null,
+    selected: '', note: '', error: '', retry: 0, maxRetries: 0,
   }
 }
 
@@ -67,7 +72,7 @@ export async function executeWorkflow(run: Run, body: WorkflowInput, signal: Abo
           } else if (node === 'code_quality_check') {
             detail = run.reviews.at(-1)?.is_valid ? '已通过' : '未通过'
           } else if (node === 'project_builder') {
-            detail = data.build_status === 'built' ? '已构建' : data.build_status === 'failed' ? '失败' : '待接入'
+            detail = data.build_status === 'built' ? '已构建' : '失败'
           }
           run.completed[node] = detail
           run.warnings.push(...data.warnings)
@@ -112,7 +117,13 @@ export async function executeWorkflow(run: Run, body: WorkflowInput, signal: Abo
           run.messages.push('开始第 ' + run.retry + ' 次修复')
           break
         case 'build_completed':
-          if (data.build_status === 'not_configured') run.messages.push('构建服务待接入，使用浏览器沙箱预览')
+          run.buildResult = data.result ?? null
+          run.messages.push(data.build_status === 'built'
+            ? `构建成功 · ${data.result?.fileCount ?? 0} 个文件`
+            : `构建失败：${data.result?.message ?? '请查看构建日志'}`)
+          break
+        case 'build_log':
+          run.buildLog += (run.buildLog ? '\n' : '') + data.text
           break
         case 'workflow_error':
           run.calls = data.model_calls
@@ -122,6 +133,7 @@ export async function executeWorkflow(run: Run, body: WorkflowInput, signal: Abo
             throw new Error('未收到完整的工程文件')
           }
           run.files = data.files
+          run.dist = data.dist ?? null
           run.mode = data.generation_type
           run.selected = 'index.html'
           run.calls = data.model_calls

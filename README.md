@@ -1,14 +1,16 @@
 # BYU AI Code Mother · Python
 
-[需求文档](需求文档.md) · [阶段 0 源码映射](docs/源码映射.md) · [阶段 2 用户和应用管理](docs/用户和应用管理.md) · [阶段 3 AI 模型与对话](docs/AI模型与对话.md) · [阶段 4 AI 代码生成](docs/AI代码生成.md) · [阶段 5 文件工具调用](docs/文件工具调用.md) · [阶段 6 LangGraph 工作流](docs/LangGraph工作流.md) · [阶段 7 工作流业务整合](docs/工作流业务整合.md)
+[需求文档](需求文档.md) · [阶段 0 源码映射](docs/源码映射.md) · [阶段 2 用户和应用管理](docs/用户和应用管理.md) · [阶段 3 AI 模型与对话](docs/AI模型与对话.md) · [阶段 4 AI 代码生成](docs/AI代码生成.md) · [阶段 5 文件工具调用](docs/文件工具调用.md) · [阶段 6 LangGraph 工作流](docs/LangGraph工作流.md) · [阶段 7 工作流业务整合](docs/工作流业务整合.md) · [阶段 8 Vue 工程构建](docs/Vue工程构建.md)
 
-当前完成阶段 7。登录后在首页输入需求，系统自动选择项目类型、创建应用并开始执行。应用对话支持只读问答、创建和修改，展示工作流进度、源码、历史版本和网站预览。可暂停、继续、取消任务或重试可恢复的失败。关闭页面后后台继续运行，从“我的应用”重新进入即可查看进度。
+当前完成阶段 8。登录后在首页输入需求，系统自动选择项目类型、创建应用并开始执行。应用对话支持只读问答、创建和修改，展示工作流进度、源码、历史版本和网站预览。可暂停、继续、取消任务或重试可恢复的失败。关闭页面后后台继续运行，从“我的应用”重新进入即可查看进度。Vue 工程在本地 Docker 中执行 npm install 与 npm run build，校验并保存 dist 后直接预览构建产物。
 
-[工作流实验室](http://127.0.0.1:5173/#workflow)保留独立试跑功能，结果仅在当前页面可见。Vue 工程使用浏览器沙箱预览，服务端 npm 构建留到阶段 8。
+[工作流实验室](http://127.0.0.1:5173/#workflow)保留独立试跑功能，结果仅在当前页面可见；其中的 Vue 工程同样会经过真实构建。
 
 ## 本地启动
 
-需要 Python 3.12+、uv、Node.js 20.19+（22 系列请用 22.12+）、npm 和已运行的 Docker Compose v2。以下命令从仓库根目录执行，示例使用 PowerShell。
+需要 Python 3.12+、uv、Node.js 20.19+（22 系列请用 22.12+）、npm、Docker Engine 或 Docker Desktop 和已运行的 Docker Compose v2。以下命令从仓库根目录执行，示例使用 PowerShell。
+
+Vue 工程构建需要本地镜像 `node:22-bookworm-slim` 和可访问 npm 仓库的网络。镜像不会自动拉取，首次使用前执行 `docker pull node:22-bookworm-slim`。HTML 和多文件模式不使用 Docker。
 
 默认配置仅用于本机开发。可按需复制根目录的 `.env.example` 为 `.env`，由 Compose 与后端共同读取。已有外部 MySQL / Redis 时，填写实际参数、确保目标数据库已创建并跳过 Compose 命令。请使用单独的开发数据库。
 
@@ -18,7 +20,9 @@
 
 使用对话或生成代码时，在根目录 `.env` 增加 `DEEPSEEK_API_KEY` 并重启后端。仅在后端配置密钥。未配置时可继续使用应用管理和历史查询。模型、超时和记忆窗口见 [.env.example](.env.example)。从旧版升级也需执行以下依赖安装和迁移命令。请同时备份数据库和 `CODE_ROOT` 下的版本目录。
 
-首页默认使用模型选型，再启动工作流。手动选择 HTML、多文件或 Vue 可跳过选型请求。生成时会把应用初始需求、最近对话和本次要求发给配置的模型服务。HTML 和多文件模式会附带最新源码。Vue 模式通过工具按需读取文件，需要模型支持流式工具调用。生成后质检可能向模型发送项目源码。意图识别、生成、质检和重试都可能产生模型费用。请勿放入密钥或敏感数据。网站在浏览器沙箱内预览，服务端不执行生成的脚本。
+首页默认使用模型选型，再启动工作流。手动选择 HTML、多文件或 Vue 可跳过选型请求。生成时会把应用初始需求、最近对话和本次要求发给配置的模型服务。HTML 和多文件模式会附带最新源码。Vue 模式通过工具按需读取文件，需要模型支持流式工具调用。生成后质检可能向模型发送项目源码。意图识别、生成、质检和重试都可能产生模型费用。请勿放入密钥或敏感数据。
+
+Vue 质检通过后会在 Docker 容器中安装依赖并执行 `vite build`：安装阶段只访问配置的 npm 仓库并禁用生命周期脚本，构建阶段断网、只读、非 root、限额。生成的 npm 脚本和 Vite 配置不会在主机上运行。构建成功才保存新版本并预览 dist；失败会显示原因且保留旧版本。npm 仓库与超时见 `.env.example` 的 `VUE_NPM_REGISTRY`、`VUE_INSTALL_TIMEOUT`、`VUE_BUILD_TIMEOUT`，实现见[阶段 8 文档](docs/Vue工程构建.md)。旧版本没有构建产物时仍使用浏览器沙箱预览。
 
 **终端一** 启动依赖、应用迁移并运行 FastAPI。
 
@@ -68,10 +72,14 @@ flowchart LR
   Store -->|SSE| UI
   Graph --> Tools[文件工具]
   Graph --> DeepSeek
+  Graph -->|Vue 质检通过| Builder[Vue 构建器 / Docker]
+  Builder --> npm[Node 镜像 npm install + vite build]
   Tools --> Files[(CODE_ROOT)]
+  Builder -->|校验并原子写入 dist| Files
   Worker -->|对话、版本、任务结果| DB
   Worker -->|草稿与正式快照| Files
   App -->|独立试跑| Lab[工作流实验室]
+  Lab --> Builder
   Alembic --> DB
 ```
 
@@ -83,7 +91,7 @@ flowchart LR
 
 - `backend/app/main.py` 在应用生命周期中创建连接池与会话工厂，退出时关闭。每个业务请求可通过 `get_session` 获取独立会话。依赖故障时仍可访问进程探针，避免把依赖中断误判为进程退出。
 - `backend/app/core/` 集中管理配置、数据库、异常处理与统一 JSON 响应。成功码为 0，失败保留 HTTP 状态。探测默认超时 3 秒，日志输出到控制台。
-- `backend/migrations/` 版本 0001 建立 Alembic 版本跟踪，0002 创建 users、apps 表，0003 创建 chat_history 表和会话查询索引，0004 创建 code_generations 表和应用版本索引，0005 增加应用封面、优先级及精选索引，0006 创建 workflow_runs 任务表及索引。
+- `backend/migrations/` 版本 0001 建立 Alembic 版本跟踪，0002 创建 users、apps 表，0003 创建 chat_history 表和会话查询索引，0004 创建 code_generations 表和应用版本索引，0005 增加应用封面、优先级及精选索引，0006 创建 workflow_runs 任务表及索引，0007 增加 dist 清单和构建结果字段。
 - `frontend/src/api/health.ts` 同时请求两个探针。检查失败显示异常，未能取得有效结果的依赖显示未知。
 - Compose 只在回环地址发布 MySQL 13306、会话 Redis 16379、工作流 Redis 8 端口 16380。使用外部服务时，`WORKFLOW_REDIS_URL` 需要支持 JSON 与 Search。MySQL 的初始化变量仅在空数据卷首次启动时生效。若调整端口，请同步检查后端配置。
 
@@ -101,12 +109,17 @@ uv run pytest -q
 uv run alembic check
 Remove-Item Env:RUN_INTEGRATION
 
+# 启动 Docker 并拉取 node:22-bookworm-slim 后，验证真实 npm install 和 vite build
+$env:RUN_DOCKER_BUILD = "1"
+uv run pytest tests/test_vue_build.py -q -k real_docker
+Remove-Item Env:RUN_DOCKER_BUILD
+
 # frontend 目录
 npm test
 npm run build
 ```
 
-验收标准为迁移无差异、含集成测试的后端套件和前端测试通过、Vue 类型检查与生产构建通过、启用工作流时服务状态页显示 4 项可用。默认测试使用隔离的 SQLite 和模拟 Redis。开启集成测试后使用真实 MySQL 事务和 Redis，通过本机 Chat Completions 测试服务验证模型调用、SSE 和应用重启恢复。测试不消耗 DeepSeek 额度。
+验收标准为迁移无差异、含集成测试的后端套件和前端测试通过、Vue 类型检查与生产构建通过、启用工作流时服务状态页显示 4 项可用，以及显式开启时真实 Docker 构建测试通过。默认测试使用隔离的 SQLite 和模拟 Redis，Vue 构建使用确定性假实现。开启集成测试后使用真实 MySQL 事务和 Redis，通过本机 Chat Completions 测试服务验证模型调用、SSE 和应用重启恢复。真实 Docker 测试会访问 npm 仓库。所有自动化测试不消耗 DeepSeek 额度。
 
 ## 阶段复盘
 

@@ -1,14 +1,23 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { site } from './preview/site'
+import { builtSite, site } from './preview/site'
 import type { Version } from './api/code'
 
-const props = defineProps<{ version: Pick<Version, 'codeGenType'>, files: Record<string, string> }>()
+const props = defineProps<{
+  version: Pick<Version, 'codeGenType'>
+  files: Record<string, string>
+  dist?: Record<string, string> | null
+  buildError?: string | null
+}>()
 const source = ref('')
 const error = ref('')
 onMounted(async () => {
-  try { source.value = await site(props.files, props.version.codeGenType) }
-  catch (e) { error.value = (e as Error).message }
+  try {
+    if (props.buildError) throw new Error(props.buildError)
+    source.value = props.version.codeGenType === 'vue_project' && props.dist
+      ? builtSite(props.dist)
+      : await site(props.files, props.version.codeGenType)
+  } catch (e) { error.value = (e as Error).message }
 })
 </script>
 

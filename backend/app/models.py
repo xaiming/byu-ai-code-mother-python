@@ -83,6 +83,7 @@ class Generation(Base):
     instruction: Mapped[str] = mapped_column(Text)
     model: Mapped[str] = mapped_column(String(128))
     manifest: Mapped[dict[str, str]] = mapped_column(JSON)
+    dist_manifest: Mapped[dict[str, str] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
 
@@ -119,6 +120,7 @@ class WorkflowRun(Base):
     status: Mapped[str] = mapped_column(String(16), default="PENDING")
     retry_count: Mapped[int] = mapped_column(default=0)
     model_calls: Mapped[int] = mapped_column(default=0)
+    build_result: Mapped[dict | None] = mapped_column(JSON)
     quality_result: Mapped[dict | None] = mapped_column(JSON)
     error_message: Mapped[str | None] = mapped_column(Text)
     retryable: Mapped[bool] = mapped_column(default=False)

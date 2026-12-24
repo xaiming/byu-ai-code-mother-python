@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from app.core.auth import unauthorized
 from app.core.config import Settings
 from app.models import Application, ChatTurn, Generation, User, WorkflowRun, utc_now
 from app.schemas import GenerateInput, VersionView
+from app.services import vue_builder
 from app.services.apps import find_owned
 from app.services.code_files import manifest, read_version, write_version
 
@@ -74,6 +76,7 @@ class Generator:
         answer: str | None,
         summary: str,
         task: WorkflowRun | None = None,
+        dist: dict[str, str] | None = None,
     ) -> VersionView | None:
         async with self.sessions.begin() as db:
             app = await find_owned(db, self.app.user_id, self.app.id, lock=True)
@@ -122,6 +125,8 @@ class Generator:
                 run.finished_at = utc_now()
             if answer is not None:
                 return None
+            if app.code_gen_type == "vue_project" and not dist:
+                raise HTTPException(409, "Vue 工程尚未构建，无法保存版本")
             row = Generation(
                 app_id=app.id,
                 user_id=app.user_id,
@@ -129,6 +134,7 @@ class Generator:
                 code_gen_type=app.code_gen_type,
                 instruction=instruction,
                 manifest=manifest(files),
+                dist_manifest=manifest(dist) if dist else None,
             )
             db.add(row)
             await db.flush()
@@ -139,7 +145,7 @@ class Generator:
             turn.answer = f"{description} 已保存版本 #{row.id}。"
             await db.flush()
             await run_in_threadpool(
-                write_version, self.settings.workspace_root, app, row, files
+                write_version, self.settings.workspace_root, app, row, files, dist
             )
             result = VersionView.model_validate(row)
         return result
@@ -172,8 +178,28 @@ class Generator:
                 async for event in output:
                     yield event
             answer = draft.answer
+            dist = None
             if answer is None:
                 validate_project(mode, draft.files)
+                if mode == "vue_project":
+                    queue: asyncio.Queue[dict | None] = asyncio.Queue()
+                    build = asyncio.create_task(
+                        vue_builder.build_vue(
+                            self.settings, draft.files, queue.put_nowait
+                        )
+                    )
+                    build.add_done_callback(lambda _: queue.put_nowait(None))
+                    try:
+                        while True:
+                            event = await queue.get()
+                            if event is None:
+                                break
+                            yield event
+                        dist, _ = await build
+                    finally:
+                        if not build.done():
+                            build.cancel()
+                            await asyncio.gather(build, return_exceptions=True)
             # Once the full project is validated, finish publication on disconnect.
             with anyio.CancelScope(shield=True):
                 version = await self.save(
@@ -183,6 +209,7 @@ class Generator:
                     history[-1].id if history else None,
                     answer,
                     draft.summary,
+                    dist=dist,
                 )
         if version is None:
             yield {"event": "done", "version": None, "answer": answer}

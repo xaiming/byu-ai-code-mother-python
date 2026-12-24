@@ -131,7 +131,7 @@ function receive(event:string, data:Record<string,any>) {
   if (event === 'node_completed') {
     const label = nodeLabels[data.node] || data.node
     const detail = data.file_count ? data.file_count + ' 个文件'
-      : data.build_status === 'not_configured' ? '待接入，使用沙箱预览'
+      : data.build_status === 'built' ? '已构建'
       : data.image_list ? data.image_list.length + ' 张'
       : data.generation_type ? types[data.generation_type as Application['codeGenType']]
       : data.intent ? ({ CHAT:'对话', MODIFY:'修改', CREATE:'生成' } as Record<string,string>)[data.intent] : ''
@@ -139,6 +139,17 @@ function receive(event:string, data:Record<string,any>) {
     logs.value.push(...(data.warnings ?? []))
   }
   if (event === 'quality_check') logs.value.push(data.is_valid ? '质检通过' : '需修复 · ' + data.errors.join('、'))
+  if (event === 'build_log') {
+    progress.value = data.phase === 'install' ? '正在安装依赖…'
+      : data.phase === 'build' ? '正在编译 Vue 工程…' : '正在校验构建产物…'
+    logs.value.push(data.text)
+  }
+  if (event === 'build_completed') {
+    const result = data.result
+    logs.value.push(data.build_status === 'built'
+      ? `构建成功 · ${result?.fileCount ?? 0} 个文件 · ${Math.max(1, Math.round((result?.durationMs ?? 0) / 1000))} 秒`
+      : `构建失败：${result?.message ?? '请查看构建日志'}`)
+  }
   if (event === 'model_retry') {
     progress.value = '模型连接异常，正在重试…'
     logs.value.push(progress.value)
@@ -340,7 +351,8 @@ onUnmounted(() => {
           </div>
         </div>
         <div v-show="tab === 'preview'" class="preview">
-          <Preview v-if="project?.version" :key="project.version.id + '/' + revision" :version="project.version" :files="project.files" />
+          <Preview v-if="project?.version" :key="project.version.id + '/' + revision" :version="project.version"
+            :files="project.files" :dist="project.dist" :build-error="project.buildError" />
           <div v-else class="placeholder blank">
             <LoaderCircle v-if="busy || running" class="spin" :size="32" /><Monitor v-else :size="40" />
             <strong>{{ running ? '正在生成网站' : busy ? '正在加载' : project ? '网站预览' : '版本无法读取' }}</strong>

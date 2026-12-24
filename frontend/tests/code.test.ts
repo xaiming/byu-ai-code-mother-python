@@ -87,3 +87,18 @@ it('groups files under unique full directory paths', () => {
   ])
   expect(tree.filter(row => row.folder).map(row => row.depth)).toEqual([0, 1])
 })
+
+it('accepts build progress events before the saved Vue version', async () => {
+  mockStream(
+    ['start', {}],
+    ['build_log', { phase: 'build', text: 'vite build' }],
+    ['build_completed', { build_status: 'built', result: { status: 'built' } }],
+    ['done', { version: { id: 9 } }],
+  )
+  const builds: [string, Record<string, unknown>][] = []
+  const result = await generateCode(2, '创建', null, signal, vi.fn(), vi.fn(),
+    undefined, undefined, undefined, (event, data) => { builds.push([event, data]) })
+  expect(result.version?.id).toBe(9)
+  expect(builds.map(([event]) => event)).toEqual(['build_log', 'build_completed'])
+  expect(builds[0][1].text).toBe('vite build')
+})

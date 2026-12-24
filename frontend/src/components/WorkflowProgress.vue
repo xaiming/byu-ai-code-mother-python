@@ -5,7 +5,7 @@ const props = defineProps<{ run: Run }>()
 function status(node: NodeId) {
   const run = props.run
   if (run.current === node && run.state !== 'completed') return run.state
-  if (['待接入', '无需构建'].includes(run.completed[node] ?? '')) return 'skip'
+  if (run.completed[node] === '无需构建') return 'skip'
   if (run.completed[node] === '未通过') return 'failed'
   return run.completed[node] ? 'done' : 'idle'
 }

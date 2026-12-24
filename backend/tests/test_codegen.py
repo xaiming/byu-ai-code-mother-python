@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 from fakeredis.aioredis import FakeRedis
+from fastapi import HTTPException
 from langchain_core.messages import AIMessage, AIMessageChunk
 from sqlalchemy import select
 
@@ -11,7 +12,8 @@ from app.ai.code_parser import FileStream, InvalidProject, check_path, validate_
 from app.ai.codegen import system_prompt
 from app.ai.memory import Conversation
 from app.models import Generation
-from tests.helpers import MYSQL, signup
+from app.services import vue_builder
+from tests.helpers import DIST, MYSQL, fake_vue_build, signup
 
 HTML = "<!DOCTYPE html>\n<html><body>测试 🐳</body></html>\n"
 MULTI = {
@@ -226,6 +228,12 @@ async def model(app, request):
             yield app.state.codegen_model
 
 
+@pytest.fixture(autouse=True)
+def fake_build(monkeypatch):
+    # Docker and npm have their own opt-in test; all other tests stay offline.
+    monkeypatch.setattr(vue_builder, "build_vue", fake_vue_build)
+
+
 async def new_app(client, mode="html"):
     r = await client.post("apps", json={"initPrompt": "示例网站", "codeGenType": mode})
     return "apps/" + str(r.json()["data"]["id"]) + "/code"
@@ -263,8 +271,13 @@ async def test_generation_roundtrip(app, client, owner, model):
         version = events[-1][1]["version"]
         assert version["codeGenType"] == mode
         assert model.calls[-1][0].content == system_prompt(mode)
-        files = (await client.get(path)).json()["data"]["files"]
+        data = (await client.get(path)).json()["data"]
+        files = data["files"]
         assert files == expected
+        assert data["dist"] == (DIST if mode == "vue_project" else None)
+        if mode == "vue_project":
+            kinds = [name for name, _ in events]
+            assert "build_log" in kinds and "build_completed" in kinds
         history = (await client.get(path + "/versions")).json()["data"]
         assert history == {"items": [version], "total": 1}
         folder = (
@@ -276,6 +289,9 @@ async def test_generation_roundtrip(app, client, owner, model):
         )
         for name, text in files.items():
             assert (folder / name).read_bytes() == text.encode()
+        if mode == "vue_project":
+            for name, text in DIST.items():
+                assert (folder / "dist" / name).read_bytes() == text.encode()
 
 
 @pytest.mark.anyio
@@ -586,3 +602,56 @@ async def test_one_conversation_for_code_and_answers(client, owner, model):
     model.finish = "length"
     await run(client, path)
     assert (await client.get(history)).json()["data"]["items"] == turns
+
+
+@pytest.mark.anyio
+async def test_vue_build_failure_keeps_previous_version(
+    client, owner, model, monkeypatch
+):
+    path = await new_app(client, "vue_project")
+    model.create_vue()
+
+    async def fail(settings, files, emit):
+        emit({"event": "build_log", "phase": "build", "text": "vite build"})
+        raise HTTPException(422, "Vue 编译失败，App.vue 语法错误")
+
+    monkeypatch.setattr(vue_builder, "build_vue", fail)
+    events = await run(client, path)
+    assert events[-1][0] == "error"
+    assert events[-1][1]["code"] == 42200
+    assert "编译失败" in events[-1][1]["message"]
+    assert ("build_log", {"phase": "build", "text": "vite build"}) in events
+    data = (await client.get(path)).json()["data"]
+    assert data["version"] is None and data["dist"] is None and data["files"] == {}
+    assert (await client.get(path + "/versions")).json()["data"]["total"] == 0
+    history = (await client.get(path.replace("/code", "/chat/history"))).json()
+    assert history["data"]["items"] == []
+
+
+@pytest.mark.anyio
+async def test_vue_dist_tamper_blocks_only_preview(app, client, owner, model):
+    path = await new_app(client, "vue_project")
+    model.create_vue()
+    version = (await run(client, path))[-1][1]["version"]["id"]
+    async with app.state.sessions.begin() as db:
+        row = await db.get(Generation, version)
+        original = row.dist_manifest
+        row.dist_manifest = None
+    data = (await client.get(path)).json()["data"]
+    assert data["dist"] is None and data["buildError"] is None
+    assert data["files"] == VUE
+    async with app.state.sessions.begin() as db:
+        (await db.get(Generation, version)).dist_manifest = original
+    folder = (
+        app.state.settings.workspace_root
+        / str(owner)
+        / path.split("/")[1]
+        / "versions"
+        / str(version)
+        / "dist"
+    )
+    (folder / "index.html").write_text("<html></html>")
+    data = (await client.get(path)).json()["data"]
+    assert data["dist"] is None
+    assert "构建产物" in data["buildError"]
+    assert data["files"] == VUE

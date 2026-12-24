@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     workflow_redis_url: RedisDsn = Field(
         default="redis://127.0.0.1:16380/0", repr=False
     )
+    vue_npm_registry: AnyHttpUrl = AnyHttpUrl("https://registry.npmjs.org")
+    vue_install_timeout: int = Field(default=180, ge=1, le=600)
+    vue_build_timeout: int = Field(default=90, ge=1, le=300)
     workflow_workers: int = Field(default=3, ge=0, le=16)
 
     @property

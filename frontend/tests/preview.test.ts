@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { site } from '../src/preview/site'
+import { builtSite, site } from '../src/preview/site'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -47,4 +47,28 @@ it('loads compiler text on demand, retries failures and escapes sandbox inputs',
   expect(html).not.toContain('src="/src/main.js"')
   expect(html).not.toContain('<div>escape</div>')
   expect(html).toContain('\\u003ctemplate>hello')
+})
+
+it('embeds hashed Vite assets as data URLs under the sandbox policy', () => {
+  const html = builtSite({
+    'index.html': '<!doctype html><html><head>'
+      + '<link rel="stylesheet" crossorigin href="./assets/index-a.css"></head>'
+      + '<body><div id="app"></div>'
+      + '<script type="module" crossorigin src="./assets/index-b.js"></script></body></html>',
+    'assets/index-a.css': 'body{color:red}',
+    'assets/index-b.js': 'console.log("<script>")',
+  })
+  expect(html.indexOf('Content-Security-Policy')).toBeLessThan(html.indexOf('data:text/javascript'))
+  expect(html).toContain('href="data:text/css;charset=utf-8,body%7Bcolor%3Ared%7D"')
+  expect(html).toContain('src="data:text/javascript;charset=utf-8,')
+  expect(html).not.toContain('./assets/index-b.js')
+  expect(html).not.toContain('crossorigin')
+  expect(html).toContain('%3Cscript%3E')
+})
+
+it('rejects a dist with missing entry or missing assets', () => {
+  expect(() => builtSite({})).toThrow('index.html')
+  expect(() => builtSite({
+    'index.html': '<html><script type="module" src="./assets/a.js"></script></html>',
+  })).toThrow('缺少资源')
 })

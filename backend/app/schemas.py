@@ -225,6 +225,8 @@ class VersionView(View):
 
 
 class ProjectView(View):
+    dist: dict[str, str] | None = None
+    build_error: str | None = None
     version: VersionView | None
     files: dict[str, str]
     configured: bool
@@ -249,6 +251,7 @@ class RunView(View):
     model_calls: int
     error_message: str | None
     retryable: bool
+    build_result: dict | None
     quality_result: dict | None
     created_at: datetime
     finished_at: datetime | None

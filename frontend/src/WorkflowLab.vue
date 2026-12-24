@@ -104,6 +104,13 @@ onUnmounted(() => controller?.abort())
             <p v-for="line in review.errors" :key="line">{{ line }}</p>
             <p v-for="line in review.suggestions" :key="line">建议 · {{ line }}</p>
           </section>
+          <section v-if="run.buildResult" :class="run.buildResult.status === 'built' ? 'pass' : 'warning'">
+            <h2>Vue 工程构建 · {{ run.buildResult.status === 'built' ? `通过（${run.buildResult.fileCount ?? 0} 个文件）` : '失败' }}</h2>
+            <p v-if="run.buildResult.message">{{ run.buildResult.message }}</p>
+            <details :open="run.buildResult.status !== 'built'"><summary>查看构建日志</summary>
+              <p>{{ run.buildResult.log || run.buildLog }}</p>
+            </details>
+          </section>
           <p v-if="running" role="status" class="now">{{ run.current ? steps[run.current] : '开始执行' }}…</p>
           <p v-if="finished" class="now"><Check :size="16" /> 已生成 {{ names.length }} 个文件，可在浏览器中预览。</p>
           <p v-if="run.error" class="error">{{ run.error }}</p>
@@ -113,8 +120,8 @@ onUnmounted(() => controller?.abort())
           <pre>{{ run.files[run.selected] }}</pre>
         </template>
         <div v-if="finished && run.mode" v-show="tab === 'preview'" class="preview">
-          <small v-if="run.completed.project_builder === '待接入'">浏览器沙箱预览 · 尚未执行 npm 构建</small>
-          <Preview :version="{ codeGenType: run.mode }" :files="run.files" />
+          <small v-if="run.mode === 'vue_project'">{{ run.dist ? '服务端构建产物预览' : '浏览器沙箱预览 · 未取得服务端构建产物' }}</small>
+          <Preview :version="{ codeGenType: run.mode }" :files="run.files" :dist="run.dist" />
         </div>
       </article>
     </div>

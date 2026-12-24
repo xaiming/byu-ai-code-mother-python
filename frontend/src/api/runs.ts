@@ -7,6 +7,15 @@ export const statusLabels = {
   RECOVERING: '恢复中', FAILED: '失败', CANCELLED: '已取消', COMPLETED: '已完成',
 }
 export const nodeLabels: Record<string,string> = { ...steps, intent_router: '识别需求', chat: '回答问题', start: '准备任务' }
+export interface BuildResult {
+  status: 'built' | 'failed'
+  phase: string
+  durationMs: number
+  log: string
+  message?: string
+  fileCount?: number
+  size?: number
+}
 export interface Task {
   runId: string
   appId: number
@@ -21,6 +30,7 @@ export interface Task {
   resultTurnId: number|null
   errorMessage: string|null
   qualityResult?: { is_valid: boolean, errors:string[], suggestions:string[] }
+  buildResult?: BuildResult | null
 }
 export type Action = 'pause'|'resume'|'retry'|'cancel'
 export function taskLabel(status?: string, step?: string) {

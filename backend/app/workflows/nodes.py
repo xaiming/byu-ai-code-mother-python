@@ -9,6 +9,7 @@ from app.ai.codegen import code_messages
 from app.ai.draft import Draft
 from app.ai.routing import route_mode
 from app.schemas import TurnView
+from app.services import vue_builder
 from app.workflows.review import ask, collect, review
 from app.workflows.state import QualityResult, Services, WorkflowState
 
@@ -149,30 +150,20 @@ async def code_quality_check(state: WorkflowState, services: Services) -> dict:
 
 
 async def project_builder(state: WorkflowState, services: Services) -> dict:
-    if services.builder is None:
-        result = {
-            "status": "completed",
-            "build_status": "not_configured",
-            "build_result_dir": None,
-        }
+    builder = services.builder or vue_builder.build_vue
+    try:
+        dist, report = await builder(
+            services.settings, state["draft_files"].copy(), get_stream_writer()
+        )
+        vue_builder.validate_dist(dist)
+    except HTTPException:
+        # Leave the node pending so a failed build can be retried in place.
+        raise
+    except (ValueError, OSError):
+        raise HTTPException(502, "Vue 工程构建失败，未取得有效产物") from None
+    result = {"status": "completed", "build_status": "built", "build_result": report}
+    if services.store_dist:
+        result["build_result_dir"] = await services.store_dist(dist)
     else:
-        try:
-            path = await services.builder(state["draft_files"].copy())
-            if not path or path == state["generated_code_dir"]:
-                raise ValueError("missing build output")
-            result = {
-                "status": "completed",
-                "build_status": "built",
-                "build_result_dir": path,
-            }
-        except Exception:
-            result = {
-                "status": "failed",
-                "build_status": "failed",
-                "build_result_dir": None,
-                "error_message": "Vue 工程构建失败",
-            }
-    get_stream_writer()(
-        {"event": "build_completed", "build_status": result["build_status"]}
-    )
+        result["dist_files"] = dist
     return result

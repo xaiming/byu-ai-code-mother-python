@@ -9,8 +9,9 @@ from langchain_core.messages import AIMessage, AIMessageChunk
 from sqlalchemy import func, select
 
 from app.models import ChatTurn, Generation, WorkflowRun, utc_now
+from app.services import vue_builder
 from app.workflows.worker import Execution, WorkerPool, claim
-from tests.helpers import MYSQL, signup
+from tests.helpers import DIST, MYSQL, fake_vue_build, signup
 from tests.test_codegen import VUE, CodeModel
 from tests.test_workflows import Reviewer
 
@@ -46,7 +47,8 @@ class Chat(Reviewer):
 
 
 @pytest.fixture
-async def setup(app, client):
+async def setup(app, client, monkeypatch):
+    monkeypatch.setattr(vue_builder, "build_vue", fake_vue_build)
     s = app.state
     s.settings.workflow_workers = 0
     s.chat_model = Chat()
@@ -152,7 +154,10 @@ async def test_restart_recovers_saved_node_and_vue_files(setup, client):
     await s.pool.start()
     await execute(s)
     assert len(s.codegen_model.calls) == 2
-    assert (await client.get("apps/1/code")).json()["data"]["files"] == VUE
+    published = (await client.get("apps/1/code")).json()["data"]
+    assert published["files"] == VUE and published["dist"] == DIST
+    result = (await client.get(url)).json()["data"]
+    assert result["buildResult"]["status"] == "built"
     assert (await client.get(url)).json()["data"]["status"] == "COMPLETED"
     s.codegen_model.astream = original
     target = {"relativeFilePath": "src/pages/Home.vue"}
@@ -288,7 +293,46 @@ async def test_process_loss_after_vue_tools(setup, client):
     await execute(s)
     assert s.codegen_model.calls[-1][-1].content == VUE["src/App.vue"]
     assert (await client.get(path + "/" + rid)).json()["data"]["status"] == "COMPLETED"
-    assert (await client.get("apps/1/code")).json()["data"]["files"] == VUE
+    published = (await client.get("apps/1/code")).json()["data"]
+    assert published["files"] == VUE and published["dist"] == DIST
+
+
+async def test_vue_build_failure_is_explicit_and_not_retryable(
+    setup, client, monkeypatch
+):
+    s = setup
+    path = await new(client, "vue_project")
+    rid = await submit(client, path)
+    s.codegen_model.create_vue()
+
+    async def fail(settings, files, emit):
+        emit({"event": "build_log", "phase": "build", "text": "vite build"})
+        result = {
+            "status": "failed",
+            "phase": "build",
+            "durationMs": 5,
+            "log": "vite build\nsrc/App.vue",
+            "message": "Vue 编译失败，App.vue",
+        }
+        emit({"event": "build_completed", "build_status": "failed", "result": result})
+        raise HTTPException(422, result["message"])
+
+    monkeypatch.setattr(vue_builder, "build_vue", fail)
+    job = await claim(s.sessions)
+    execution = Execution(s.pool, job)
+    with pytest.raises(HTTPException) as error:
+        await execution.execute()
+    assert error.value.status_code == 422
+    await execution.failed(error.value)
+    result = (await client.get(path + "/" + rid)).json()["data"]
+    assert result["status"] == "FAILED" and not result["retryable"]
+    assert result["buildResult"]["status"] == "failed"
+    assert result["errorMessage"] == "Vue 编译失败，App.vue"
+    assert result["resultVersionId"] is None
+    stream = (await client.get(path + "/" + rid + "/events")).text
+    assert "event: build_completed" in stream and "event: build_log" in stream
+    assert (await client.get("apps/1/code")).json()["data"]["version"] is None
+    assert (await client.post(path + "/" + rid + "/retry")).status_code == 409
 
 
 @pytest.mark.parametrize("app", ["disk"], indirect=True)

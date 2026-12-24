@@ -59,7 +59,9 @@ class WorkflowState(TypedDict):
     draft_files: dict[str, str]
     generated_code_dir: str | None
     quality_result: QualityResult | None
-    build_status: Literal["pending", "skipped", "not_configured", "built", "failed"]
+    build_status: Literal["pending", "skipped", "built", "failed"]
+    build_result: NotRequired[dict]
+    dist_files: NotRequired[dict[str, str]]
     build_result_dir: str | None
     retry_count: int
     current_step: str
@@ -101,7 +103,8 @@ class Services:
     settings: Settings
     chat: ChatOpenAI
     code: ChatOpenAI
-    builder: Callable[[dict[str, str]], Awaitable[str]] | None = None
+    builder: Callable[..., Awaitable[tuple[dict[str, str], dict]]] | None = None
+    store_dist: Callable[[dict[str, str]], Awaitable[str]] | None = None
     calls: int = 0
 
     reserve: Callable[[], Awaitable[None]] | None = None

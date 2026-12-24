@@ -12,6 +12,8 @@ export interface Version {
 export interface Project {
   version: Version | null
   files: Record<string, string>
+  dist: Record<string, string> | null
+  buildError: string | null
   configured: boolean
 }
 
@@ -26,6 +28,7 @@ export async function generateCode(
   onFile: (path: string) => void, onText: (path: string, text: string) => void,
   onAnswer?: (text: string) => void,
   onTool?: (status: string) => void, onDelete?: (path: string) => void,
+  onBuild?: (event: 'build_log' | 'build_completed', data: Record<string, any>) => void,
 ): Promise<Result> {
   const response = await request('/apps/' + id + '/code/generate', 'POST', { message, baseVersion }, signal)
   let current = ''
@@ -49,6 +52,8 @@ export async function generateCode(
       onText(current, data.text)
     } else if (event === 'file_end' && current && data.path === current) {
       current = ''
+    } else if ((event === 'build_log' || event === 'build_completed') && !current) {
+      onBuild?.(event, data)
     } else if (event === 'done' && !current && (data.version?.id || data.answer)) {
       return data
     } else if (event !== 'start') {

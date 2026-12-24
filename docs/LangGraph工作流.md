@@ -39,7 +39,7 @@ flowchart TD
 | `original_prompt`、`enhanced_prompt`、`enhance`、`image_list` | 保留原始要求、补充建议、增强开关和素材 |
 | `generation_type`、`draft_files`、`generated_code_dir` | 生成类型和内存中的文件快照。阶段 6 不落盘，目录留空 |
 | `quality_result`、`retry_count` | 记录最近一次审查与已安排的修复次数 |
-| `build_status`、`build_result_dir` | 区分跳过、构建待接入、成功和失败，只有真实构建成功才有产物目录 |
+| `build_status`、`build_result`、`build_result_dir`、`dist_files` | 区分跳过与构建成功；保存构建报告、草稿 dist 引用或内存中的 dist 文件。只有真实构建成功才有预览产物 |
 | `status`、`current_step`、`error_message`、`warnings` | 运行结果、最近节点、失败原因及降级提示 |
 
 ### 各节点如何协作
@@ -49,7 +49,7 @@ flowchart TD
 3. **类型路由**。优先使用已指定的类型。自动模式复用阶段 4 的路由提示词和本地关键词回退。质检重试保持首次选定的类型。
 4. **生成代码**。[Draft](../backend/app/ai/draft.py) 提取自阶段 5 的生成服务。HTML 和多文件模式解析完整代码块，Vue 模式调用 [LangChain 文件工具](文件工具调用.md)。修复时将错误与建议补充到本轮指令，基于上一份完整草稿修改。流式解析失败时保留上一次完整草稿。
 5. **代码质检**。先检查文件路径、结构和引用，再用独立的审查提示词核对原始需求与源码。审查结果包括 `is_valid`、`errors` 和 `suggestions`。只有阻断问题触发修复。模型返回格式损坏、结论矛盾或服务出错时报告失败。静态校验和模型检查不能保证实际运行行为。
-6. **构建节点**。HTML 和多文件直接结束，构建状态为 `skipped`。Vue 进入构建节点，当前默认返回 `not_configured`，通过浏览器沙箱预览。构建服务可通过上下文注入，失败明确上报。工作流成功只说明已产出通过质检的源码，当前不会安装依赖或执行生成项目的脚本。
+6. **构建节点**。HTML 和多文件直接结束，构建状态为 `skipped`。Vue 进入构建节点，默认通过本地 Docker 执行 npm install 和 vite build，校验 dist 后报告 `built` 并进入状态；持久化任务把 dist 存为草稿摘要引用，独立试跑在状态里保留 `dist_files`。构建失败明确上报并使工作流失败，不保存新版本。测试可通过 `Services.builder` 注入构建器，默认调用 [vue_builder.py](../backend/app/services/vue_builder.py)，细节见 [Vue 工程构建](Vue工程构建.md)。
 
 ## 接口与失败处理
 
@@ -75,8 +75,9 @@ flowchart TD
 | `tool_start`、`tool_end` | 文件工具进度与纠错信息 |
 | `file_start`、`file_delta`、`file_end`、`file_delete` | 变更中的文件内容，只用于查看草稿 |
 | `quality_check`、`retry` | 检查来源、阻断问题、建议及修复次数 |
-| `build_completed` | 构建节点结束，需检查实际的 `build_status` |
-| `workflow_completed` | 最终文件、生成类型、质检和构建状态、调用次数 |
+| `build_log` | 构建阶段（install/build/validate）和日志片段 |
+| `build_completed` | 构建节点结束，`build_status` 为 built 或 failed；`result` 是构建报告 |
+| `workflow_completed` | 最终文件、生成类型、质检和构建状态、独立试跑的 dist、构建报告、调用次数 |
 | `workflow_error` | 失败节点、原因、状态码和调用次数 |
 
 默认配置见 [.env.example](../.env.example)。`WORKFLOW_MAX_RETRIES=3` 表示首次生成后至多再修复三次。`WORKFLOW_TIMEOUT_SECONDS=600` 和 `WORKFLOW_MAX_MODEL_CALLS=48` 限制整个请求，包括素材分析、增强、路由、代码生成、工具循环和审查。每轮生成仍受原有超时与文件限制。达到任意上限都可能提前结束。
@@ -88,4 +89,4 @@ flowchart TD
 - **两层重试有什么区别？** LangChain 在单次生成中处理参数和文件操作错误。LangGraph 根据完整草稿的审查结果决定是否再次进入生成节点。
 - **为什么重试只回到生成节点？** 首次的素材、增强提示和项目类型都可以复用，保持修复目标一致，避免重复生成不相关内容。
 - **如何隔离执行？** 编译图可共享，状态、调用预算与文件草稿按请求创建。阶段 7 再将状态绑定真实应用、数据库与 Redis 检查点。
-- **与 Java 原版有何差异？** 复用六节点及条件路由。Python 增加了有上限的纠错、静态校验、请求级预算和显式的未构建状态。真实 npm 构建属于阶段 8，四类素材子图及并行采集属于阶段 9。
+- **与 Java 原版有何差异？** 复用六节点及条件路由。Python 增加了有上限的纠错、静态校验、请求级预算，并在阶段 8 用隔离的 Docker 容器实现真实 npm 构建与 dist 校验。四类素材子图及并行采集属于阶段 9。

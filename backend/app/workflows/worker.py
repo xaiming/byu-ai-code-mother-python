@@ -134,6 +134,13 @@ class Execution:
         self.ref = ref
         return ref
 
+    async def store_dist(self, dist):
+        async with self.writes, self.state.sessions.begin() as db:
+            app, row = await self.guard(db)
+            return await run_in_threadpool(
+                workflow_drafts.store, self.root, app, row.run_id, dist, dist=True
+            )
+
     async def load(self, ref):
         # After a crash the last successful Vue tool write may be newer than
         # the last completed node. A draft belongs to this run only.
@@ -147,6 +154,10 @@ class Execution:
         )
 
     async def emit(self, event):
+        if event["event"] == "build_completed" and isinstance(
+            event.get("result"), dict
+        ):
+            await self.record(build_result=event["result"])
         if event["event"] == "node_started":
             await self.record(
                 current_step=event["node"], retry_count=event["retry_count"]
@@ -177,6 +188,7 @@ class Execution:
             calls=task.model_calls,
             reserve=self.reserve,
             snapshot=self.save_draft,
+            store_dist=self.store_dist,
             load=self.load,
         )
         config = {"configurable": {"thread_id": task.thread_id}}
@@ -236,6 +248,7 @@ class Execution:
                         current_step=values["current_step"],
                         intent=values.get("intent"),
                         quality_result=quality,
+                        build_result=values.get("build_result"),
                         retry_count=values["retry_count"],
                     )
                     if row.status == "PAUSING":
@@ -261,9 +274,9 @@ class Execution:
                         if part["type"] == "custom":
                             await self.emit(part["data"])
             except HTTPException as exc:
-                transient = exc.status_code == 504 or isinstance(
-                    exc.__cause__, (APIConnectionError, RateLimitError)
-                )
+                transient = (
+                    exc.status_code == 504 and isinstance(exc.__cause__, TimeoutError)
+                ) or isinstance(exc.__cause__, (APIConnectionError, RateLimitError))
                 if (
                     retried
                     or not transient
@@ -279,11 +292,29 @@ class Execution:
             raise HTTPException(422, values["error_message"] or "工作流未完成")
         answer = values.get("answer")
         files = {}
+        dist = None
         if answer is None:
             if not values.get("draft_ref") or values["draft_ref"] != self.ref:
                 raise HTTPException(409, "最终草稿与检查点不一致")
             files = await self.load(values["draft_ref"])
             validate_project(task.generation_type, files)
+            if task.generation_type == "vue_project":
+                ref = values.get("build_result_dir")
+                if not ref or values.get("build_status") != "built":
+                    raise HTTPException(409, "缺少已验证的 Vue 构建产物，请重新提交")
+                try:
+                    dist = await run_in_threadpool(
+                        workflow_drafts.load,
+                        self.root,
+                        app,
+                        task.run_id,
+                        ref,
+                        dist=True,
+                    )
+                except (OSError, ValueError):
+                    raise HTTPException(
+                        409, "Vue 构建产物缺失或已被修改，请重新提交"
+                    ) from None
         generator = Generator(
             app,
             task.token_version,
@@ -300,6 +331,7 @@ class Execution:
             answer,
             values.get("summary", ""),
             task=task,
+            dist=dist,
         )
 
     async def execute(self):
