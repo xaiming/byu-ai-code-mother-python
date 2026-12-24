@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import {
-  ArrowLeft, Check, CodeXml, Copy, FileCode2, FolderOpen, LoaderCircle, Monitor,
-  RefreshCw, Maximize2, Minimize2, RotateCw,
+  ArrowLeft, Check, CodeXml, Copy, Download, FileCode2, FolderOpen, LoaderCircle,
+  Maximize2, Minimize2, Monitor, Pencil, RefreshCw, RotateCw, Save, X,
 } from '@lucide/vue'
 import { api, types, type Application, type Page } from './api/client'
-import { fileTree, toolLabels, type Project, type Version } from './api/code'
+import {
+  downloadProject, fileTree, saveCodeFile, toolLabels,
+  type Project, type Version,
+} from './api/code'
 import { nodeImageCount, planTaskCount } from './api/workflow'
 
 import { active, subscribeTask, nodeLabels, taskLabel, type Task, type Action } from './api/runs'
@@ -42,6 +45,12 @@ const error = ref('')
 const question = ref('')
 const progress = ref('')
 const past = computed(() => !!project.value?.version && project.value.version.id !== versions.value[0]?.id)
+const editing = ref(false)
+const editPath = ref('')
+const editText = ref('')
+const editError = ref('')
+const saving = ref(false)
+const downloading = ref(false)
 let controller: AbortController | undefined
 let current = ''
 let readingText = false
@@ -56,10 +65,59 @@ async function list(append = false) {
 }
 
 function select(path: string, auto = false) {
+  if (editing.value && path !== editPath.value) {
+    editError.value = '请先保存或取消当前编辑，再切换文件。'
+    return
+  }
   selected.value = path
   follow = auto || path === current
   copied.value = false
   if (panel.value) panel.value.scrollTop = panel.value.scrollLeft = 0
+}
+
+function resetEdit() {
+  editing.value = false
+  editPath.value = ''
+  editText.value = ''
+  editError.value = ''
+}
+
+function startEdit() {
+  if (running.value || busy.value || saving.value || past.value || !selected.value) return
+  editPath.value = selected.value
+  editText.value = content.value
+  editError.value = ''
+  editing.value = true
+}
+
+function cancelEdit() {
+  if (!saving.value) resetEdit()
+}
+
+async function saveEdit() {
+  if (!editing.value || saving.value || !project.value?.version) return
+  if (editText.value === content.value) { resetEdit(); return }
+  saving.value = true
+  editError.value = ''
+  const path = editPath.value
+  try {
+    await saveCodeFile(props.appId, project.value.version.id, path, editText.value)
+    resetEdit()
+    await load()
+    tab.value = 'code'
+    select(path)
+  } catch (e) {
+    editError.value = (e as Error).message
+  } finally { saving.value = false }
+}
+
+async function download() {
+  if (downloading.value || !project.value?.version) return
+  downloading.value = true
+  error.value = ''
+  try { await downloadProject(props.appId, project.value.version.id) }
+  catch (e) { error.value = (e as Error).message }
+  finally { downloading.value = false }
 }
 
 async function older() {
@@ -87,6 +145,7 @@ async function load(version?: number) {
     const result = await api<Project>(base + '/code' + (viewedId.value ? '?version=' + viewedId.value : ''))
     if (!result.version && !history.value?.items.length && !project.value && !instruction.value) instruction.value = app.value.initPrompt
     project.value = result
+    resetEdit()
     tab.value = 'preview'
     select('index.html')
   } catch (e) {
@@ -98,6 +157,7 @@ async function load(version?: number) {
 
 async function changeVersion(event: Event) {
   const picker = event.target as HTMLSelectElement
+  if (editing.value) { picker.value = String(viewedId.value); return }
   if (picker.value !== 'more') return load(Number(picker.value))
   picker.value = String(viewedId.value)
   busy.value = true
@@ -190,6 +250,7 @@ function receive(event:string, data:Record<string,any>) {
 
 async function followTask(row: Task) {
   if (disposed) return
+  resetEdit()
   controller?.abort()
   clearTimeout(pausedTimer)
   task.value = row
@@ -256,6 +317,7 @@ async function changeTask(action: Action) {
 }
 
 async function generate() {
+  if (editing.value) { error.value = '请先保存或取消代码编辑，再发送消息。'; return }
   if (busy.value || running.value || past.value || !project.value?.configured || !instruction.value.trim()) return
   busy.value = true
   const message = instruction.value.trim()
@@ -322,7 +384,7 @@ onUnmounted(() => {
       <a href="#" aria-label="返回我的应用"><ArrowLeft :size="19" /></a>
       <h1>{{ app?.appName || '生成代码' }}</h1>
       <span v-if="app" class="count">{{ types[app.codeGenType] }}</span>
-      <button class="text-button reload" :disabled="busy || running" @click="refresh()">
+      <button class="text-button reload" :disabled="busy || running || editing || saving" @click="refresh()">
         <RefreshCw :size="15" :class="{ spin: busy }" />刷新
       </button>
     </div>
@@ -338,13 +400,17 @@ onUnmounted(() => {
             <button :class="{ active: tab === 'code' }" @click="tab = 'code'"><CodeXml :size="16" />代码</button>
           </div>
           <select v-if="versions.length" aria-label="历史版本" :value="viewedId"
-            :disabled="busy || running" @change="changeVersion">
+            :disabled="busy || running || editing || saving" @change="changeVersion">
             <option v-for="(version, index) in versions" :key="version.id" :value="version.id">
               {{ index === 0 ? '最新' : '历史' }} #{{ version.id }} · {{ new Date(version.createdAt).toLocaleString('zh-CN') }}
             </option>
             <option v-if="more" value="more">加载更多版本…</option>
           </select>
           <div class="tools">
+            <button class="text-button download" :disabled="!project?.version || busy || downloading"
+              aria-label="下载当前版本 ZIP" title="下载当前版本 ZIP" @click="download">
+              <component :is="downloading ? LoaderCircle : Download" :size="16" :class="{ spin: downloading }" /><span>{{ downloading ? '下载中' : '下载' }}</span>
+            </button>
             <button class="text-button" :disabled="!project?.version || running" aria-label="重新加载预览" title="重新加载预览" @click="revision++; tab = 'preview'">
               <RotateCw :size="16" />
             </button>
@@ -381,13 +447,30 @@ onUnmounted(() => {
           <div class="source">
             <div class="file-head">
               <FileCode2 :size="17" />
-              <strong>{{ names.length ? selected : '源代码' }}</strong>
+              <strong>{{ names.length ? (editing ? editPath : selected) : '源代码' }}</strong>
               <span v-if="running" class="progress"><LoaderCircle class="spin" :size="14" />生成中</span>
-              <button v-else-if="content" @click="copy">
-                <component :is="copied ? Check : Copy" :size="15" />{{ copied ? '已复制' : '复制' }}
-              </button>
+              <span v-else-if="editing" class="progress">编辑中</span>
+              <div v-if="!running && editing" class="head-actions">
+                <button :disabled="saving" @click="saveEdit">
+                  <component :is="saving ? LoaderCircle : Save" :size="15" :class="{ spin: saving }" />{{ saving ? '保存中…' : '保存' }}
+                </button>
+                <button :disabled="saving" @click="cancelEdit"><X :size="15" />取消</button>
+              </div>
+              <div v-else-if="!running" class="head-actions">
+                <button v-if="content" :disabled="busy || past" :title="past ? '旧版本只读，请返回最新版本' : '编辑当前文件'" @click="startEdit">
+                  <Pencil :size="15" />编辑
+                </button>
+                <button v-if="content" @click="copy">
+                  <component :is="copied ? Check : Copy" :size="15" />{{ copied ? '已复制' : '复制' }}
+                </button>
+              </div>
             </div>
-            <div v-if="!names.length" class="placeholder">
+            <p v-if="editing && editError" class="edit-error" role="alert">{{ editError }}</p>
+            <div v-if="editing" class="edit-panel">
+              <textarea v-model="editText" aria-label="编辑代码" spellcheck="false" autocomplete="off"
+                autocapitalize="off" @keydown.ctrl.s.prevent="saveEdit" @keydown.meta.s.prevent="saveEdit" />
+            </div>
+            <div v-else-if="!names.length" class="placeholder">
               <LoaderCircle v-if="running || busy" class="spin" :size="35" />
               <CodeXml v-else :size="46" />
               <strong>{{ running ? '正在准备项目文件' : busy ? '正在加载' : !project ? '版本无法读取' : '等待生成代码' }}</strong>

@@ -1,4 +1,4 @@
-import { request, type Application } from './client'
+import { api, request, type Application } from './client'
 import { streamEvents } from './events'
 
 export interface Version {
@@ -21,6 +21,42 @@ interface Result { version: Version | null, answer?: string }
 export const toolLabels: Record<string, string> = {
   readDir: '查看目录', readFile: '读取文件', writeFile: '写入文件',
   modifyFile: '修改文件', deleteFile: '删除文件', exit: '校验工程',
+}
+
+export async function saveCodeFile(
+  id: number, baseVersion: number, path: string, content: string,
+): Promise<Version> {
+  return api<Version>('/apps/' + id + '/code/file', 'PUT',
+    { baseVersion, path, content }, AbortSignal.timeout(360000))
+}
+
+export function filenameFromDisposition(header: string | null, fallback = 'project.zip') {
+  if (!header) return fallback
+  const star = /filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i.exec(header)
+  if (star) {
+    try { return decodeURIComponent(star[1].trim().replace(/^"|"$/g, '')) } catch { /* use plain name */ }
+  }
+  const plain = /filename\s*=\s*(?:"([^"]*)"|([^;]+))/i.exec(header)
+  return (plain?.[1] ?? plain?.[2] ?? fallback).trim() || fallback
+}
+
+export async function downloadProject(id: number, version?: number): Promise<string> {
+  const query = version ? '?version=' + version : ''
+  const response = await request('/apps/' + id + '/code/download' + query, 'GET',
+    undefined, AbortSignal.timeout(120000))
+  const blob = await response.blob()
+  const name = filenameFromDisposition(
+    response.headers.get('Content-Disposition'), 'app-' + id + (version ? '-v' + version : '') + '.zip')
+  const href = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = href
+  link.download = name
+  link.style.display = 'none'
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(href), 2000)
+  return name
 }
 
 export async function generateCode(

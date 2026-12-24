@@ -84,6 +84,36 @@ button.node:hover { background: #f7f8fc; }
   text-align: right;
   padding-left: 18px;
 }
+.file-head .head-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }
+.file-head .head-actions button { margin-left: 0; }
+.tools .download { gap: 5px; }
+.edit-panel { display: flex; flex: 1; min-height: 0; background: #171c2e; }
+.edit-panel textarea {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 16px 22px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: #171c2e;
+  color: #e1e4ef;
+  font: 14px/1.72 Consolas, monospace;
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+  box-sizing: border-box;
+}
+.edit-error {
+  margin: 0;
+  padding: 9px 18px;
+  background: #3b2230;
+  color: #ffc2c2;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 .blank, .blank strong { color: #68708b; }
 @media (max-width: 950px) {
@@ -102,6 +132,6 @@ button.node:hover { background: #f7f8fc; }
   .studio:not(.expanded) .studio-grid { height: auto; grid-template-columns: minmax(0,1fr); gap: 12px; }
   .conversation { height: 390px; }
   .studio:not(.expanded) .viewer { height: max(460px,72dvh); }
-  .code-panel pre { font-size: 13px; padding-right: 14px; }
+  .code-panel pre, .edit-panel textarea { font-size: 13px; padding-right: 14px; }
   .code-panel .numbers { padding-left: 12px; }
 }

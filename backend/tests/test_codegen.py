@@ -1,5 +1,7 @@
 import asyncio
+import io
 import json
+import zipfile
 from uuid import uuid4
 
 import pytest
@@ -655,3 +657,145 @@ async def test_vue_dist_tamper_blocks_only_preview(app, client, owner, model):
     assert data["dist"] is None
     assert "构建产物" in data["buildError"]
     assert data["files"] == VUE
+
+
+@pytest.mark.anyio
+async def test_manual_edit_saves_new_version_and_zip_download(client, owner, model):
+    path = await new_app(client)
+    first = (await run(client, path))[-1][1]["version"]["id"]
+    edited = HTML.replace("测试 🐳", "手动编辑 🐳")
+    response = await client.put(
+        path + "/file",
+        json={"baseVersion": first, "path": "index.html", "content": edited},
+    )
+    assert response.status_code == 200, response.text
+    version = response.json()["data"]
+    assert version["id"] > first
+    assert version["model"] == "manual"
+    assert version["instruction"] == "手动编辑 index.html"
+    data = (await client.get(path)).json()["data"]
+    assert data["version"]["id"] == version["id"]
+    assert data["files"] == {"index.html": edited}
+    old = (await client.get(path, params={"version": first})).json()["data"]
+    assert old["files"] == {"index.html": HTML}
+    history = (await client.get(path.replace("/code", "/chat/history"))).json()
+    assert history["data"]["items"][-1]["question"] == "手动编辑 index.html"
+    assert "版本 #" in history["data"]["items"][-1]["answer"]
+
+    download = await client.get(path + "/download")
+    assert download.status_code == 200
+    assert download.headers["content-type"] == "application/zip"
+    assert "filename*=UTF-8''" in download.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+        assert archive.namelist() == ["index.html"]
+        assert archive.read("index.html").decode() == edited
+    old_zip = await client.get(path + "/download", params={"version": first})
+    with zipfile.ZipFile(io.BytesIO(old_zip.content)) as archive:
+        assert archive.read("index.html").decode() == HTML
+
+
+@pytest.mark.anyio
+async def test_manual_edit_rejects_invalid_stale_and_foreign_requests(
+    client, owner, model
+):
+    path = await new_app(client)
+    first = (await run(client, path))[-1][1]["version"]["id"]
+    missing = await client.put(
+        path + "/file",
+        json={"baseVersion": first, "path": "missing.html", "content": HTML},
+    )
+    assert missing.status_code == 404
+    invalid = await client.put(
+        path + "/file",
+        json={"baseVersion": first, "path": "index.html", "content": "<html>broken"},
+    )
+    assert invalid.status_code == 422
+    saved = await client.put(
+        path + "/file",
+        json={
+            "baseVersion": first,
+            "path": "index.html",
+            "content": HTML + "<!-- x -->",
+        },
+    )
+    assert saved.status_code == 200
+    latest = saved.json()["data"]["id"]
+    stale = await client.put(
+        path + "/file",
+        json={"baseVersion": first, "path": "index.html", "content": HTML},
+    )
+    assert stale.status_code == 409
+    _, other = await signup(client, "manual_edit_other")
+    foreign = await client.put(
+        path + "/file",
+        json={"baseVersion": latest, "path": "index.html", "content": HTML},
+        headers=other,
+    )
+    assert foreign.status_code == 404
+    versions = (await client.get(path + "/versions")).json()["data"]
+    assert versions["total"] == 2
+
+
+@pytest.mark.anyio
+async def test_vue_manual_edit_rebuilds_dist_and_download_includes_it(
+    client, owner, model, monkeypatch
+):
+    path = await new_app(client, "vue_project")
+    model.create_vue()
+    first = (await run(client, path))[-1][1]["version"]["id"]
+    builds = []
+
+    async def tracked(settings, files, emit):
+        builds.append(dict(files))
+        return await fake_vue_build(settings, files, emit)
+
+    monkeypatch.setattr(vue_builder, "build_vue", tracked)
+    home = "src/pages/Home.vue"
+    changed = "<template>手动页面</template>\n"
+    response = await client.put(
+        path + "/file",
+        json={"baseVersion": first, "path": home, "content": changed},
+    )
+    assert response.status_code == 200, response.text
+    latest = response.json()["data"]["id"]
+    assert len(builds) == 1 and builds[0][home] == changed
+    data = (await client.get(path)).json()["data"]
+    assert data["files"] == VUE | {home: changed}
+    assert data["dist"] == DIST
+    download = await client.get(path + "/download")
+    with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+        assert home in archive.namelist()
+        assert archive.read(home).decode() == changed
+        assert "dist/index.html" in archive.namelist()
+        assert archive.read("dist/index.html").decode() == DIST["index.html"]
+
+    async def fail(settings, files, emit):
+        raise HTTPException(422, "Vue 编译失败，App.vue 语法错误")
+
+    monkeypatch.setattr(vue_builder, "build_vue", fail)
+    failed = await client.put(
+        path + "/file",
+        json={
+            "baseVersion": latest,
+            "path": home,
+            "content": "<template>再次</template>\n",
+        },
+    )
+    assert failed.status_code == 422
+    assert "编译失败" in failed.json()["message"]
+    assert (await client.get(path + "/versions")).json()["data"]["total"] == 2
+    assert (await client.get(path)).json()["data"]["files"][home] == changed
+    history = (await client.get(path.replace("/code", "/chat/history"))).json()
+    assert len(history["data"]["items"]) == 2
+
+
+@pytest.mark.anyio
+async def test_download_requires_version_and_owner(client, owner, model):
+    path = await new_app(client)
+    assert (await client.get(path + "/download")).status_code == 404
+    await run(client, path)
+    _, other = await signup(client, "download_other")
+    assert (await client.get(path + "/download", headers=other)).status_code == 404
+    assert (
+        await client.get(path + "/download", params={"version": 99999})
+    ).status_code == 404

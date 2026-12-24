@@ -1,8 +1,8 @@
 # BYU AI Code Mother · Python
 
-[需求文档](需求文档.md) · [阶段 0 源码映射](docs/源码映射.md) · [阶段 2 用户和应用管理](docs/用户和应用管理.md) · [阶段 3 AI 模型与对话](docs/AI模型与对话.md) · [阶段 4 AI 代码生成](docs/AI代码生成.md) · [阶段 5 文件工具调用](docs/文件工具调用.md) · [阶段 6 LangGraph 工作流](docs/LangGraph工作流.md) · [阶段 7 工作流业务整合](docs/工作流业务整合.md) · [阶段 8 Vue 工程构建](docs/Vue工程构建.md) · [阶段 9 LangGraph 子图与并行工作流](docs/LangGraph子图与并行工作流.md)
+[需求文档](需求文档.md) · [阶段 0 源码映射](docs/源码映射.md) · [阶段 2 用户和应用管理](docs/用户和应用管理.md) · [阶段 3 AI 模型与对话](docs/AI模型与对话.md) · [阶段 4 AI 代码生成](docs/AI代码生成.md) · [阶段 5 文件工具调用](docs/文件工具调用.md) · [阶段 6 LangGraph 工作流](docs/LangGraph工作流.md) · [阶段 7 工作流业务整合](docs/工作流业务整合.md) · [阶段 8 Vue 工程构建](docs/Vue工程构建.md) · [阶段 9 LangGraph 子图与并行工作流](docs/LangGraph子图与并行工作流.md) · [阶段 10 前端整合](docs/前端整合.md)
 
-当前完成阶段 9。登录后在首页输入需求，系统自动选择项目类型、创建应用并开始执行。应用对话支持只读问答、创建和修改，展示工作流进度、源码、历史版本和网站预览。可暂停、继续、取消任务或重试可恢复的失败。关闭页面后后台继续运行，从“我的应用”重新进入即可查看进度。执行前会先规划内容配图、插画、架构图与 Logo 四类图片任务，四个独立子图并行收集后统一聚合；Vue 工程在本地 Docker 中执行 npm install 与 npm run build，校验并保存 dist 后直接预览构建产物。
+当前完成阶段 10。登录后在首页输入需求，系统自动选择项目类型、创建应用并开始执行。应用对话支持只读问答、创建和修改，展示工作流进度、源码、历史版本和网站预览。可暂停、继续、取消任务或重试可恢复的失败。关闭页面后后台继续运行，从“我的应用”重新进入即可查看进度。执行前会先规划内容配图、插画、架构图与 Logo 四类图片任务，四个独立子图并行收集后统一聚合；Vue 工程在本地 Docker 中执行 npm install 与 npm run build，校验并保存 dist 后直接预览构建产物。代码页支持直接编辑现有文件并保存为新版本（Vue 工程会重新构建），任意历史版本都可以下载为 ZIP。
 
 [工作流实验室](http://127.0.0.1:5173/#workflow)保留独立试跑功能，结果仅在当前页面可见；其中的 Vue 工程同样会经过真实构建。
 
@@ -25,6 +25,8 @@ Vue 工程构建需要本地镜像 `node:22-bookworm-slim` 和可访问 npm 仓�
 Vue 质检通过后会在 Docker 容器中安装依赖并执行 `vite build`：安装阶段只访问配置的 npm 仓库并禁用生命周期脚本，构建阶段断网、只读、非 root、限额。生成的 npm 脚本和 Vite 配置不会在主机上运行。构建成功才保存新版本并预览 dist；失败会显示原因且保留旧版本。npm 仓库与超时见 `.env.example` 的 `VUE_NPM_REGISTRY`、`VUE_INSTALL_TIMEOUT`、`VUE_BUILD_TIMEOUT`，实现见[阶段 8 文档](docs/Vue工程构建.md)。旧版本没有构建产物时仍使用浏览器沙箱预览。
 
 生成前的图片阶段使用 `image_plan → 四个并行分支 → image_aggregator` 的 LangGraph 流程图：内容图片来自内置的 Unsplash 标签目录，插画、架构图和 Logo 以确定性 SVG data URL 提供，不需要额外服务密钥。单分支超时或异常只影响自己的结果并计入告警，不会覆盖其它分支。超时与并发上限见 `.env.example` 的 `IMAGE_BRANCH_TIMEOUT_SECONDS`、`IMAGE_MAX_CONCURRENCY`，实现与验收见[阶段 9 文档](docs/LangGraph子图与并行工作流.md)。
+
+代码页可选择文件进入编辑器，保存修改会经过严格校验并创建不可变新版本：HTML 和多文件直接校验，Vue 工程会先重新构建成功再保存，旧版本仍可查看；编辑期间禁止切换文件和发送对话。工具栏“下载”通过带认证的接口获取当前版本 ZIP（Vue 版本含有效的 dist）。接口为 `PUT /api/apps/{id}/code/file` 与 `GET /api/apps/{id}/code/download?version={id}`，交互与验收见[阶段 10 文档](docs/前端整合.md)。
 
 **终端一** 启动依赖、应用迁移并运行 FastAPI。
 

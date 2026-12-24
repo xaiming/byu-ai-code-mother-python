@@ -77,6 +77,7 @@ class Generator:
         summary: str,
         task: WorkflowRun | None = None,
         dist: dict[str, str] | None = None,
+        model: str | None = None,
     ) -> VersionView | None:
         async with self.sessions.begin() as db:
             app = await find_owned(db, self.app.user_id, self.app.id, lock=True)
@@ -109,10 +110,11 @@ class Generator:
                 raise HTTPException(409, "应用已有更新，请重新加载")
             if await Conversation(app.user_id, app.id).latest_id(db) != previous_turn:
                 raise HTTPException(409, "对话已更新，请重新加载")
+            model_name = model or self.settings.deepseek_model
             turn = ChatTurn(
                 user_id=app.user_id,
                 app_id=app.id,
-                model=self.settings.deepseek_model,
+                model=model_name,
                 question=instruction,
                 answer=answer or "",
             )
@@ -130,7 +132,7 @@ class Generator:
             row = Generation(
                 app_id=app.id,
                 user_id=app.user_id,
-                model=self.settings.deepseek_model,
+                model=model_name,
                 code_gen_type=app.code_gen_type,
                 instruction=instruction,
                 manifest=manifest(files),

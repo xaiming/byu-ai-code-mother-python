@@ -211,6 +211,14 @@ class GenerateInput(Input):
     base_version: int | None = Field(default=None, gt=0)
 
 
+class FileEdit(Input):
+    base_version: int = Field(gt=0)
+    path: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)
+    ]
+    content: Annotated[str, Field(max_length=600_000)]
+
+
 class VersionView(View):
     id: int
     code_gen_type: CodeType

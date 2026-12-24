@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { fileTree, generateCode } from '../src/api/code'
+import {
+  downloadProject, fileTree, filenameFromDisposition, generateCode, saveCodeFile,
+} from '../src/api/code'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -101,4 +103,59 @@ it('accepts build progress events before the saved Vue version', async () => {
   expect(result.version?.id).toBe(9)
   expect(builds.map(([event]) => event)).toEqual(['build_log', 'build_completed'])
   expect(builds[0][1].text).toBe('vite build')
+})
+
+it('parses download file names and saves a single edited file', async () => {
+  expect(filenameFromDisposition(
+    'attachment; filename="app-1-v2.zip"; filename*=UTF-8\'\'%E7%A4%BA%E4%BE%8B-v2.zip',
+  )).toBe('示例-v2.zip')
+  expect(filenameFromDisposition('attachment; filename="plain.zip"', 'fallback.zip')).toBe('plain.zip')
+  expect(filenameFromDisposition(null, 'fallback.zip')).toBe('fallback.zip')
+
+  vi.stubGlobal('sessionStorage', { getItem: () => 'test-token' })
+  const fetch = vi.fn().mockResolvedValue(Response.json({
+    code: 0, data: { id: 9, codeGenType: 'html', instruction: '手动编辑 index.html', model: 'manual', createdAt: '2026-12-24T00:00:00' },
+  }))
+  vi.stubGlobal('fetch', fetch)
+  const version = await saveCodeFile(4, 8, 'index.html', '<html>改</html>')
+  expect(version.id).toBe(9)
+  expect(fetch.mock.calls[0][0]).toBe('/api/apps/4/code/file')
+  expect(fetch.mock.calls[0][1].method).toBe('PUT')
+  expect(fetch.mock.calls[0][1].headers.get('Authorization')).toBe('Bearer test-token')
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+    baseVersion: 8, path: 'index.html', content: '<html>改</html>',
+  })
+})
+
+it('downloads a version zip through the authenticated API', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.stubGlobal('sessionStorage', { getItem: () => 'test-token' })
+    const fetch = vi.fn().mockResolvedValue(new Response(new Blob(['zip-bytes']), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': 'attachment; filename="app-4-v2.zip"; filename*=UTF-8\'\'%E7%A4%BA%E4%BE%8B-v2.zip',
+      },
+    }))
+    vi.stubGlobal('fetch', fetch)
+    const link = { click: vi.fn(), remove: vi.fn(), style: {} as Record<string, string>, href: '', download: '' }
+    const append = vi.fn()
+    vi.stubGlobal('document', { createElement: vi.fn(() => link), body: { append } })
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview')
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const name = await downloadProject(4, 2)
+    expect(name).toBe('示例-v2.zip')
+    expect(fetch.mock.calls[0][0]).toBe('/api/apps/4/code/download?version=2')
+    expect(append).toHaveBeenCalledWith(link)
+    expect(link.download).toBe('示例-v2.zip')
+    expect(link.click).toHaveBeenCalledTimes(1)
+    expect(link.remove).toHaveBeenCalledTimes(1)
+    vi.runAllTimers()
+    expect(revoke).toHaveBeenCalledWith('blob:preview')
+    create.mockRestore()
+    revoke.mockRestore()
+  } finally {
+    vi.useRealTimers()
+  }
 })
