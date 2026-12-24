@@ -90,3 +90,14 @@ it('keeps Vue Router history state inside the opaque sandbox', () => {
   history.pushState?.({ back: '/', current: '/about' }, '', '#/about')
   expect(history.state).toEqual({ back: '/', current: '/about' })
 })
+
+it('injects the element picker into every preview document', async () => {
+  const html = await site({ 'index.html': '<html><body><h1>Hi</h1></body></html>' }, 'html')
+  expect(html).toContain('byu-preview-host')
+  expect(html).toContain('__byu-picking')
+  expect(html).toContain("type: 'picked'")
+  const dist = builtSite({
+    'index.html': '<html><body><h1>Hi</h1></body></html>',
+  })
+  expect(dist).toContain("type: 'pick_cancelled'")
+})

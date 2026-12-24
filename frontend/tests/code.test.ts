@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import {
   downloadProject, fileTree, filenameFromDisposition, generateCode, saveCodeFile,
+  visualEditMessage,
 } from '../src/api/code'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -158,4 +159,19 @@ it('downloads a version zip through the authenticated API', async () => {
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('builds a bounded visual edit target that follows the prompt marker', () => {
+  const message = visualEditMessage({
+    tag: 'h1', id: '', classes: 'hero-title', selector: 'main > section > h1',
+    text: '潮汐之间', html: '<h1 class="hero-title">' + 'x'.repeat(5000) + '</h1>',
+    attrs: { class: 'hero-title', 'data-scroll': '1' },
+  }, '把标题改成蓝色', 'vue_project')
+  expect(message.startsWith('【可视化编辑目标】')).toBe(true)
+  expect(message).toContain('标签: h1')
+  expect(message).toContain('CSS 选择器: main > section > h1')
+  expect(message).toContain('元素文本: 潮汐之间')
+  expect(message).toContain('修改要求: 把标题改成蓝色')
+  expect(message).toContain('Vue 工程')
+  expect(message.length).toBeLessThan(8000)
 })

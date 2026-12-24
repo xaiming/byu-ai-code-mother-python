@@ -1,4 +1,5 @@
 import type { Application } from '../api/client'
+import selection from './selection.js?raw'
 
 // Only used as the srcdoc of an opaque-origin sandbox. Keep policy before model HTML.
 export const policy = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">
@@ -25,7 +26,8 @@ for (const name of ['localStorage','sessionStorage']) {
     history.pushState = next => { state = next }
   } catch {}
 }
-</script>`
+</script>
+<script>${selection}</script>`
 
 function assetName(ref: string) {
   const name = ref.split(/[?#]/)[0].replace(/^\.?\//, '')

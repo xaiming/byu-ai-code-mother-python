@@ -2,12 +2,12 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import {
   ArrowLeft, Check, CodeXml, Copy, Download, FileCode2, FolderOpen, LoaderCircle,
-  Maximize2, Minimize2, Monitor, Pencil, RefreshCw, RotateCw, Save, X,
+  Maximize2, Minimize2, Monitor, MousePointerClick, Pencil, RefreshCw, RotateCw, Save, X,
 } from '@lucide/vue'
 import { api, types, type Application, type Page } from './api/client'
 import {
   downloadProject, fileTree, saveCodeFile, toolLabels,
-  type Project, type Version,
+  visualEditMessage, type PickedElement, type Project, type Version,
 } from './api/code'
 import { nodeImageCount, planTaskCount } from './api/workflow'
 
@@ -51,6 +51,12 @@ const editText = ref('')
 const editError = ref('')
 const saving = ref(false)
 const downloading = ref(false)
+const picking = ref(false)
+const picked = ref<PickedElement>()
+const visualInstruction = ref('')
+const visualError = ref('')
+const canPick = computed(() => !!project.value?.version && !past.value && !running.value
+  && !busy.value && !editing.value && !saving.value && !project.value?.buildError)
 let controller: AbortController | undefined
 let current = ''
 let readingText = false
@@ -84,6 +90,7 @@ function resetEdit() {
 
 function startEdit() {
   if (running.value || busy.value || saving.value || past.value || !selected.value) return
+  picking.value = false
   editPath.value = selected.value
   editText.value = content.value
   editError.value = ''
@@ -120,6 +127,31 @@ async function download() {
   finally { downloading.value = false }
 }
 
+function clearPick() {
+  picking.value = false
+  picked.value = undefined
+  visualInstruction.value = ''
+  visualError.value = ''
+}
+
+function togglePicking() {
+  if (!canPick.value) return
+  if (!picking.value) {
+    picked.value = undefined
+    visualInstruction.value = ''
+    visualError.value = ''
+    tab.value = 'preview'
+  }
+  picking.value = !picking.value
+}
+
+function pickElement(element: PickedElement) {
+  picking.value = false
+  picked.value = element
+  visualInstruction.value = ''
+  visualError.value = ''
+}
+
 async function older() {
   if (!history.value?.nextBefore || busy.value || running.value) return
   busy.value = true
@@ -146,6 +178,7 @@ async function load(version?: number) {
     if (!result.version && !history.value?.items.length && !project.value && !instruction.value) instruction.value = app.value.initPrompt
     project.value = result
     resetEdit()
+    clearPick()
     tab.value = 'preview'
     select('index.html')
   } catch (e) {
@@ -251,6 +284,7 @@ function receive(event:string, data:Record<string,any>) {
 async function followTask(row: Task) {
   if (disposed) return
   resetEdit()
+  clearPick()
   controller?.abort()
   clearTimeout(pausedTimer)
   task.value = row
@@ -316,25 +350,50 @@ async function changeTask(action: Action) {
   finally { controlBusy.value = false }
 }
 
-async function generate() {
-  if (editing.value) { error.value = '请先保存或取消代码编辑，再发送消息。'; return }
-  if (busy.value || running.value || past.value || !project.value?.configured || !instruction.value.trim()) return
+async function submitRun(message: string): Promise<string | null> {
   busy.value = true
-  const message = instruction.value.trim()
-  const baseVersion = project.value.version?.id ?? null
+  const baseVersion = project.value?.version?.id ?? null
   if (!pending || pending.message !== message || pending.baseVersion !== baseVersion) {
     pending = { message, baseVersion, requestId: crypto.randomUUID() }
   }
   try {
     const created = await api<Task>(base + '/runs', 'POST', pending)
     pending = undefined
-    instruction.value = ''
     void followTask(created)
+    return null
   } catch (e) {
-    error.value = (e as Error).message
+    const text = (e as Error).message
+    error.value = text
     const currentTask = await api<Task|null>(base + '/runs/current').catch(() => null)
     if (currentTask) { pending = undefined; void followTask(currentTask) }
+    return text
   } finally { busy.value = false }
+}
+
+async function generate() {
+  if (editing.value) { error.value = '请先保存或取消代码编辑，再发送消息。'; return }
+  if (busy.value || running.value || past.value || !project.value?.configured || !instruction.value.trim()) return
+  const message = instruction.value.trim()
+  const failure = await submitRun(message)
+  if (failure === null) instruction.value = ''
+}
+
+async function sendVisualEdit() {
+  const element = picked.value
+  const instruction = visualInstruction.value.trim()
+  if (!element || !instruction || busy.value || running.value || past.value
+    || editing.value || !project.value?.configured) return
+  visualError.value = ''
+  const failure = await submitRun(
+    visualEditMessage(element, instruction, app.value?.codeGenType),
+  )
+  if (failure === null) {
+    picked.value = undefined
+    picking.value = false
+    visualInstruction.value = ''
+  } else {
+    visualError.value = failure
+  }
 }
 
 async function refresh() {
@@ -407,9 +466,14 @@ onUnmounted(() => {
             <option v-if="more" value="more">加载更多版本…</option>
           </select>
           <div class="tools">
+            <button class="text-button visual-toggle" :class="{ active: picking }" :disabled="!canPick"
+              :aria-pressed="picking" aria-label="可视化编辑：在预览中选择元素"
+              title="在预览中选择元素并告诉 AI 如何修改" @click="togglePicking">
+              <MousePointerClick :size="16" /><span class="label">{{ picking ? '选择中…' : '可视化编辑' }}</span>
+            </button>
             <button class="text-button download" :disabled="!project?.version || busy || downloading"
               aria-label="下载当前版本 ZIP" title="下载当前版本 ZIP" @click="download">
-              <component :is="downloading ? LoaderCircle : Download" :size="16" :class="{ spin: downloading }" /><span>{{ downloading ? '下载中' : '下载' }}</span>
+              <component :is="downloading ? LoaderCircle : Download" :size="16" :class="{ spin: downloading }" /><span class="label">{{ downloading ? '下载中' : '下载' }}</span>
             </button>
             <button class="text-button" :disabled="!project?.version || running" aria-label="重新加载预览" title="重新加载预览" @click="revision++; tab = 'preview'">
               <RotateCw :size="16" />
@@ -420,8 +484,41 @@ onUnmounted(() => {
           </div>
         </div>
         <div v-show="tab === 'preview'" class="preview">
+          <div v-if="picking || picked" class="visual-edit">
+            <p v-if="picking" class="visual-hint">
+              <MousePointerClick :size="16" />请在预览中点击要修改的元素（按 Esc 取消）
+            </p>
+            <template v-else-if="picked">
+              <div class="visual-head">
+                <MousePointerClick :size="16" />
+                <strong>已选中 &lt;{{ picked.tag }}&gt;</strong>
+                <code :title="picked.selector">{{ picked.selector }}</code>
+                <button class="text-button" type="button" aria-label="取消可视化编辑" title="取消"
+                  @click="clearPick()"><X :size="16" /></button>
+              </div>
+              <p v-if="picked.text" class="visual-text">“{{ picked.text }}”</p>
+              <details v-if="picked.html" class="visual-source">
+                <summary>查看元素 HTML</summary><pre>{{ picked.html }}</pre>
+              </details>
+              <form class="visual-form" @submit.prevent="sendVisualEdit">
+                <textarea v-model="visualInstruction" rows="2" maxlength="2000" :disabled="busy || running"
+                  placeholder="说明要怎样修改这个元素，例如：把标题改成青蓝色并加大字号"
+                  aria-label="可视化编辑要求"
+                  @keydown.ctrl.enter.prevent="sendVisualEdit" @keydown.meta.enter.prevent="sendVisualEdit" />
+                <div class="visual-actions">
+                  <button type="button" class="text-button" :disabled="!canPick || busy || running"
+                    @click="togglePicking()">重新选择</button>
+                  <span v-if="visualError" class="visual-error" role="alert">{{ visualError }}</span>
+                  <button type="submit" class="primary"
+                    :disabled="busy || running || !visualInstruction.trim() || !project?.configured">发送给 AI 修改</button>
+                </div>
+              </form>
+              <p v-if="!project?.configured" class="visual-error">请配置后端模型密钥后再使用可视化编辑。</p>
+            </template>
+          </div>
           <Preview v-if="project?.version" :key="project.version.id + '/' + revision" :version="project.version"
-            :files="project.files" :dist="project.dist" :build-error="project.buildError" />
+            :files="project.files" :dist="project.dist" :build-error="project.buildError"
+            :picking="picking" @pick="pickElement" @cancel-pick="picking = false" />
           <div v-else class="placeholder blank">
             <LoaderCircle v-if="busy || running" class="spin" :size="32" /><Monitor v-else :size="40" />
             <strong>{{ running ? '正在生成网站' : busy ? '正在加载' : project ? '网站预览' : '版本无法读取' }}</strong>

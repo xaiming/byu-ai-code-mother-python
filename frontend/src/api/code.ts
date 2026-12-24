@@ -17,6 +17,37 @@ export interface Project {
   configured: boolean
 }
 
+export interface PickedElement {
+  tag: string
+  id: string
+  classes: string
+  selector: string
+  text: string
+  html: string
+  attrs: Record<string, string>
+}
+
+function clipText(value: string, limit: number) {
+  return value.length > limit ? value.slice(0, limit) + '…' : value
+}
+
+// The generation prompts look for exactly this marker to know the user picked
+// an element in the preview and that the request should stay scoped to it.
+export function visualEditMessage(
+  element: PickedElement, instruction: string, mode?: Application['codeGenType'],
+) {
+  const lines = ['【可视化编辑目标】', '标签: ' + element.tag]
+  if (element.id) lines.push('id: ' + clipText(element.id, 80))
+  if (element.classes) lines.push('class: ' + clipText(element.classes, 200))
+  lines.push('CSS 选择器: ' + clipText(element.selector, 300))
+  if (element.text) lines.push('元素文本: ' + clipText(element.text, 300))
+  lines.push('', '修改要求: ' + instruction.trim())
+  if (mode === 'vue_project') {
+    lines.push('提示: 这是 Vue 工程，请在 src 下定位包含对应文本、class 或标签的组件或样式文件。')
+  }
+  return lines.join('\n')
+}
+
 interface Result { version: Version | null, answer?: string }
 export const toolLabels: Record<string, string> = {
   readDir: '查看目录', readFile: '读取文件', writeFile: '写入文件',
