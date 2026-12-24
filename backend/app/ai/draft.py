@@ -1,6 +1,6 @@
 """Shared generation with no storage or publication side effects."""
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 
 from langchain_core.messages import BaseMessage
@@ -24,12 +24,16 @@ class Draft:
         model: ChatOpenAI,
         context: list[BaseMessage],
         timeout: int,
-        before_call: Callable[[], None] | None = None,
+        before_call: Callable[[], Awaitable[None]] | None = None,
+        on_file: Callable[[dict[str, str]], Awaitable[str]] | None = None,
+        resume_base: dict[str, str] | None = None,
     ) -> AsyncIterator[dict]:
         if self.mode == "vue_project":
             loop = ToolLoop(self.files)
+            if resume_base is not None:
+                loop.workspace.original = resume_base
             async with aclosing(
-                loop.run(model, context, timeout, before_call)
+                loop.run(model, context, timeout, before_call, on_file)
             ) as output:
                 async for event in output:
                     yield event
@@ -38,7 +42,7 @@ class Draft:
             self.summary = loop.summary
             return
         if before_call:
-            before_call()
+            await before_call()
         parser = FileStream(self.mode)
         async with aclosing(generate(model, context, True, timeout)) as output:
             async for text in output:

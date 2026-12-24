@@ -5,13 +5,14 @@ from dataclasses import dataclass
 from fastapi import HTTPException
 from langchain_openai import ChatOpenAI
 from redis.asyncio import Redis
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.memory import Conversation
 from app.ai.models import generate, messages
 from app.core.auth import unauthorized
 from app.core.config import Settings
-from app.models import ChatTurn, User
+from app.models import ChatTurn, User, WorkflowRun
 from app.schemas import TurnView
 from app.services.apps import find_owned
 
@@ -31,6 +32,10 @@ class Chat:
         async with self.sessions.begin() as db:
             # Recheck after the model call, including changes from another worker.
             await find_owned(db, uid, aid, lock=True)
+            if await db.scalar(
+                select(WorkflowRun.id).where(WorkflowRun.active_app_id == aid)
+            ):
+                raise HTTPException(409, "工作流正在执行")
             owner = await db.get(User, uid)
             if (
                 not owner

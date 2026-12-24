@@ -1,18 +1,21 @@
 import logging
 from contextlib import aclosing
 from typing import Annotated
+from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from sqlalchemy import func
 from sse_starlette import EventSourceResponse, JSONServerSentEvent
 
 from app.ai.code_parser import InvalidProject
+from app.api.workflow_runs import subscribe
 from app.core.auth import CurrentUser, Session
 from app.core.responses import Result
 from app.models import Generation
-from app.schemas import GenerateInput, Page, ProjectView, VersionView
+from app.schemas import GenerateInput, Page, ProjectView, RunCreate, VersionView
 from app.services.apps import find_owned
 from app.services.generation import Generator, latest, sources, versions
+from app.services.workflow_runs import create
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/apps/{app_id}/code", tags=["应用代码"])
@@ -70,11 +73,23 @@ async def generate_code(
     request: Request,
     user: CurrentUser,
     session: Session,
+    idempotency_key: Annotated[
+        str | None, Header(pattern="^[A-Za-z0-9_-]{1,64}$")
+    ] = None,
 ) -> EventSourceResponse:
     app = await find_owned(session, user.id, app_id)
     state = request.app.state
     if state.codegen_model is None:
         raise HTTPException(503, "后端尚未配置 DEEPSEEK_API_KEY")
+    if state.pool is not None:
+        uid, version = user.id, user.token_version
+        await session.close()
+        payload = RunCreate(
+            requestId=idempotency_key or uuid4().hex,
+            **body.model_dump(by_alias=True, exclude_unset=True),
+        )
+        row = await create(state, uid, app_id, version, payload)
+        return subscribe(state, row, version, legacy=True)
     generator = Generator(
         app,
         user.token_version,

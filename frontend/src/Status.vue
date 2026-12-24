@@ -13,6 +13,8 @@ const services = [
     detail: '后端通过 SQLAlchemy 连接业务数据库并执行查询。', hint: '请检查 MySQL 容器、数据库名称和连接凭据。' },
   { key: 'redis', name: 'Redis', icon: Layers3, role: '缓存服务', method: 'PING',
     detail: '后端向 Redis 发送 PING，等待服务器响应。', hint: '请检查 Redis 容器及 REDIS_URL 配置。' },
+  { key: 'workflow', name: 'Redis 8', icon: Layers3, role: '工作流存储', method: 'PING',
+    detail: '检查工作流检查点服务和事件流连接。', hint: '请检查 workflow-redis、模型密钥及工作流配置。' },
 ] as const
 
 const results = ref<Services>()
@@ -21,7 +23,9 @@ const auto = ref(true)
 const expanded = ref<string>()
 const updated = ref('')
 const online = computed(() => services.filter(s => results.value?.[s.key]?.ok).length)
-const allReady = computed(() => online.value === services.length)
+const disabled = computed(() => !!results.value?.mysql && !results.value.workflow)
+const enabledCount = computed(() => services.length - Number(disabled.value))
+const allReady = computed(() => online.value === enabledCount.value)
 const summary = computed(() => {
   if (!results.value) return '正在检测服务'
   if (allReady.value) return '所有服务运行正常'
@@ -71,7 +75,7 @@ onUnmounted(() => window.clearInterval(timer))
         </span>
         <h2>{{ summary }}</h2>
       </div>
-      <p>{{ results ? online : '–' }} / {{ services.length }} 项服务可用</p>
+      <p>{{ results ? online : '–' }} / {{ enabledCount }} 项服务可用</p>
     </section>
 
     <section class="panel" aria-label="服务详情">
@@ -94,13 +98,14 @@ onUnmounted(() => window.clearInterval(timer))
           <code class="method">{{ s.method }}</code>
           <span class="latency">{{ results?.[s.key]?.ok ? results[s.key]!.latency_ms.toFixed(1) + ' ms' : '—' }}</span>
           <span class="badge" :class="!results?.[s.key] ? '' : results[s.key]?.ok ? 'ok' : 'failed'">
-            {{ !results ? '检测中' : !results[s.key] ? '未知' : results[s.key]?.ok ? '正常' : '异常' }}
+            {{ !results ? '检测中' : s.key === 'workflow' && disabled ? '未启用' : !results[s.key] ? '未知' : results[s.key]?.ok ? '正常' : '异常' }}
           </span>
           <ChevronDown class="caret" :size="17" />
         </button>
         <div v-if="expanded === s.key" class="details">
           <code>{{ s.method }}</code> {{ s.detail }}
-          <strong v-if="results && !results[s.key]">请先确认就绪接口可用。</strong>
+          <strong v-if="s.key === 'workflow' && disabled">配置模型密钥并启用工作流执行器后可检测。</strong>
+          <strong v-else-if="results && !results[s.key]">请先确认就绪接口可用。</strong>
           <strong v-else-if="results && !results[s.key]?.ok">{{ s.hint }}</strong>
         </div>
       </div>

@@ -5,6 +5,7 @@ import {
   RefreshCw, Search, SlidersHorizontal, Star,
 } from '@lucide/vue'
 import Modal from './Modal.vue'
+import { taskLabel } from './api/runs'
 import { api, types, type Page } from './api/client'
 import {
   editFields, featuredPriority, listing, newFilters, paths, type ManagedApp, type Scope,
@@ -173,7 +174,7 @@ onMounted(() => load())
                 <span v-else :class="['symbol', item.codeGenType]"><component :is="icons[item.codeGenType]" :size="20" /></span>
                 <span class="label">
                   <strong :title="item.appName">{{ item.appName }}</strong>
-                  <small>ID {{ item.id }}<b v-if="item.deletedAt">已删除</b></small>
+                    <small>ID {{ item.id }} <span v-if="item.taskStatus">· {{ taskLabel(item.taskStatus, item.taskStep ?? '') }}</span><b v-if="item.deletedAt">已删除</b></small>
                 </span>
               </button>
             </td>

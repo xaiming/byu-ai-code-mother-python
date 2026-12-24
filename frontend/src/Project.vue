@@ -5,8 +5,9 @@ import {
   RefreshCw, Maximize2, Minimize2, RotateCw,
 } from '@lucide/vue'
 import { api, types, type Application, type Page } from './api/client'
-import { fileTree, generateCode, type Project, type Version } from './api/code'
+import { fileTree, toolLabels, type Project, type Version } from './api/code'
 
+import { active, subscribeTask, nodeLabels, taskLabel, type Task, type Action } from './api/runs'
 import Chat from './Chat.vue'
 import Preview from './Preview.vue'
 import type { History } from './api/chat'
@@ -42,6 +43,7 @@ const progress = ref('')
 const past = computed(() => !!project.value?.version && project.value.version.id !== versions.value[0]?.id)
 let controller: AbortController | undefined
 let current = ''
+let readingText = false
 let follow = true
 let copyTimer: number
 
@@ -103,64 +105,178 @@ async function changeVersion(event: Event) {
   finally { busy.value = false }
 }
 
-async function generate() {
-  if (busy.value || running.value || past.value || !project.value?.configured || !instruction.value.trim()) return
-  const original = selected.value
-  const previousTab = tab.value
-  let answer = ''
-  draft.value = { ...project.value.files }
+const task = ref<Task>()
+const recent = ref<Task[]>([])
+const logs = ref<string[]>([])
+const controlBusy = ref(false)
+let pending: { requestId:string, message:string, baseVersion:number|null } | undefined
+let pausedTimer: number | undefined
+
+async function listTasks() {
+  recent.value = (await api<Page<Task>>(base + '/runs?size=50')).items
+}
+
+function receive(event:string, data:Record<string,any>) {
+  const path = data.path
+  if (event !== 'token') readingText = false
+  if (event === 'reconnecting') progress.value = '正在重新连接，后台仍会继续执行…'
+  if (event === 'workflow_started') {
+    if (task.value && !['PAUSED','PAUSING'].includes(task.value.status)) task.value.status = 'RUNNING'
+    progress.value = data.recovered ? '正在恢复执行…' : '工作流已开始'
+  }
+  if (event === 'node_started') {
+    if (task.value) task.value.currentStep = data.node
+    progress.value = (nodeLabels[data.node] ?? '执行任务') + '…'
+  }
+  if (event === 'node_completed') {
+    const label = nodeLabels[data.node] || data.node
+    const detail = data.file_count ? data.file_count + ' 个文件'
+      : data.build_status === 'not_configured' ? '待接入，使用沙箱预览'
+      : data.image_list ? data.image_list.length + ' 张'
+      : data.generation_type ? types[data.generation_type as Application['codeGenType']]
+      : data.intent ? ({ CHAT:'对话', MODIFY:'修改', CREATE:'生成' } as Record<string,string>)[data.intent] : ''
+    logs.value.push(label + (detail ? ' · ' + detail : ''))
+    logs.value.push(...(data.warnings ?? []))
+  }
+  if (event === 'quality_check') logs.value.push(data.is_valid ? '质检通过' : '需修复 · ' + data.errors.join('、'))
+  if (event === 'model_retry') {
+    progress.value = '模型连接异常，正在重试…'
+    logs.value.push(progress.value)
+  }
+  if (event === 'retry') {
+    progress.value = '正在修复 ' + data.retry_count + '/' + data.max_retries
+    logs.value.push(progress.value)
+  }
+  if (event === 'token' && data.node !== 'prompt_enhancer') {
+    if (!readingText) progress.value = ''
+    readingText = true
+    progress.value += data.text
+  }
+  if (event === 'tool_start') progress.value = '正在' + (toolLabels[data.name] || '调用工具') + '…'
+  if (event === 'tool_end') logs.value.push(data.ok ? [toolLabels[data.name], path].join(' ') : data.message)
+  if (event === 'file_start') {
+    if (!current) tab.value = 'code'
+    current = path
+    progress.value = '正在编写 ' + path
+    draft.value[path] = ''
+    if (follow) select(path, true)
+  }
+  if (event === 'file_delta' && path === current) {
+    draft.value[path] += data.text
+    const el = panel.value
+    if (path === selected.value && el && el.scrollHeight - el.clientHeight - el.scrollTop < 70) {
+      nextTick(() => { el.scrollTop = el.scrollHeight })
+    }
+  }
+  if (event === 'file_delete') {
+    delete draft.value[path]
+    if (selected.value === path) select(Object.keys(draft.value)[0] ?? '', true)
+  }
+}
+
+async function followTask(row: Task) {
+  if (disposed) return
+  controller?.abort()
+  clearTimeout(pausedTimer)
+  task.value = row
+  question.value = row.userMessage
+  progress.value = taskLabel(row.status, row.currentStep)
+  running.value = true
+  if (instruction.value === question.value || !project.value?.version) instruction.value = ''
+  error.value = current = ''
+  readingText = false
+  logs.value = []
+  draft.value = { ...project.value?.files }
   follow = true
   copied.value = false
-  current = error.value = ''
-  question.value = instruction.value.trim()
-  instruction.value = ''
-  progress.value = '正在思考…'
-  running.value = true
-  controller = new AbortController()
+  const reader = new AbortController()
+  controller = reader
   try {
-    const result = await generateCode(
-      props.appId, question.value, project.value.version?.id ?? null, controller.signal,
-      path => {
-        if (!current) tab.value = 'code'
-        current = path
-        progress.value = '正在编写 ' + path
-        draft.value[path] = ''
-        if (follow) select(path, true)
-      },
-      (path, chunk) => {
-        draft.value[path] += chunk
-        const el = panel.value
-        if (path === selected.value && el && el.scrollHeight - el.clientHeight - el.scrollTop < 70) {
-          nextTick(() => { el.scrollTop = el.scrollHeight })
-        }
-      },
-      text => { answer += text; progress.value = answer },
-      status => {
-        answer = ''
-        progress.value = status
-      },
-      path => {
-        delete draft.value[path]
-        if (selected.value === path) select(Object.keys(draft.value)[0] ?? '', true)
-      },
-    )
-    if (result.version) {
-      progress.value = '正在准备网站预览…'
+    const result = await subscribeTask(row, reader.signal, receive)
+    if (reader.signal.aborted) return
+    task.value = result
+    if (result.status === 'PAUSED') {
+      progress.value = '任务已暂停，执行进度已保存'
+      pausedTimer = window.setTimeout(checkPaused, 3000)
+      return
+    }
+    running.value = false
+    if (result.status === 'COMPLETED') {
       await load()
+      await listTasks()
     } else {
-      history.value = await api<History>(base + '/chat/history')
-      select(original)
+      instruction.value = row.userMessage
+      error.value = result.errorMessage || '任务已取消'
+      tab.value = 'preview'
+      select('index.html')
     }
   } catch (e) {
-    instruction.value = question.value
-    tab.value = previousTab
-    error.value = controller.signal.aborted ? '已停止接收，刷新可确认最新版本。' : (e as Error).message
-    select(original)
-  } finally {
+    if (reader.signal.aborted) return
+    error.value = (e as Error).message
     running.value = false
-    draft.value = {}
-    controller = undefined
   }
+}
+
+async function checkPaused() {
+  const paused = task.value
+  if (!paused || paused.status !== 'PAUSED' || disposed) return
+  try {
+    const next = await api<Task>(base + '/runs/' + paused.runId)
+    if (task.value !== paused || disposed) return
+    if (next.status !== 'PAUSED') return followTask(next)
+  } catch { /* Retry on reconnect. */ }
+  pausedTimer = window.setTimeout(checkPaused, 3000)
+}
+
+async function changeTask(action: Action) {
+  if (!task.value || controlBusy.value) return
+  controlBusy.value = true
+  error.value = ''
+  try {
+    const next = await api<Task>(base + '/runs/' + task.value.runId + '/' + action, 'POST')
+    if (next.status === 'PAUSING') {
+      if (task.value.status !== 'PAUSED' && running.value) task.value.status = next.status
+    } else void followTask(next)
+  } catch (e) { error.value = (e as Error).message }
+  finally { controlBusy.value = false }
+}
+
+async function generate() {
+  if (busy.value || running.value || past.value || !project.value?.configured || !instruction.value.trim()) return
+  busy.value = true
+  const message = instruction.value.trim()
+  const baseVersion = project.value.version?.id ?? null
+  if (!pending || pending.message !== message || pending.baseVersion !== baseVersion) {
+    pending = { message, baseVersion, requestId: crypto.randomUUID() }
+  }
+  try {
+    const created = await api<Task>(base + '/runs', 'POST', pending)
+    pending = undefined
+    instruction.value = ''
+    void followTask(created)
+  } catch (e) {
+    error.value = (e as Error).message
+    const currentTask = await api<Task|null>(base + '/runs/current').catch(() => null)
+    if (currentTask) { pending = undefined; void followTask(currentTask) }
+  } finally { busy.value = false }
+}
+
+async function refresh() {
+  await load()
+  if (disposed || !project.value) return
+  try {
+    await listTasks()
+    const latest = recent.value.find(active) ?? recent.value[0]
+    if (latest && active(latest)) void followTask(latest)
+    else if (latest && ['FAILED','CANCELLED'].includes(latest.status)) {
+      task.value = latest
+      error.value = latest.errorMessage || '任务已取消'
+      instruction.value = latest.userMessage
+    } else {
+      task.value = undefined
+      if (latest?.resultTurnId && latest.resultTurnId !== history.value?.items.at(-1)?.id) await load()
+    }
+  } catch (e) { error.value = (e as Error).message }
 }
 
 async function copy() {
@@ -175,11 +291,12 @@ async function copy() {
 onMounted(async () => {
   const start = props.autoStart
   emit('started')
-  await load()
-  if (start && !disposed && !project.value?.version && !history.value?.items.length) await generate()
+  await refresh()
+  if (start && !disposed && !recent.value.length && !error.value && !project.value?.version && !history.value?.items.length) await generate()
 })
 onUnmounted(() => {
   disposed = true
+  clearTimeout(pausedTimer)
   controller?.abort()
   clearTimeout(copyTimer)
 })
@@ -191,14 +308,15 @@ onUnmounted(() => {
       <a href="#" aria-label="返回我的应用"><ArrowLeft :size="19" /></a>
       <h1>{{ app?.appName || '生成代码' }}</h1>
       <span v-if="app" class="count">{{ types[app.codeGenType] }}</span>
-      <button class="text-button reload" :disabled="busy || running" @click="load()">
+      <button class="text-button reload" :disabled="busy || running" @click="refresh()">
         <RefreshCw :size="15" :class="{ spin: busy }" />刷新
       </button>
     </div>
     <div class="studio-grid">
       <Chat v-show="!expanded" v-model="instruction" :history="history" :busy="busy" :running="running"
         :enabled="!!project?.configured" :past="past" :question="question" :progress="progress" :error="error"
-        @send="generate" @stop="controller?.abort()" @older="older" @latest="load()" />
+        :task="task" :logs="logs" :recent="recent" :controlling="controlBusy"
+        @send="generate" @control="changeTask" @older="older" @latest="load()" />
       <section class="viewer">
         <div class="versions">
           <div class="tabs">

@@ -1,6 +1,6 @@
 [project]
 name = "byu-ai-code-mother"
-version = "0.6.0"
+version = "0.7.0"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115,<1",
@@ -19,6 +19,7 @@ dependencies = [
     "openai>=3,<4",
     "sse-starlette>=4,<5",
     "langgraph>=1.1,<2",
+    "langgraph-checkpoint-redis>=0.3,<1",
 ]
 
 [dependency-groups]

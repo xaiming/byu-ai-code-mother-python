@@ -46,7 +46,7 @@ async def ask(
         SystemMessage(content=prompt),
         HumanMessage(content=json.dumps(data, ensure_ascii=False)),
     ]
-    services.charge()
+    await services.charge()
     parts = []
     async with aclosing(
         generate(services.chat, messages, on_text is not None, timeout)

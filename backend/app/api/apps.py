@@ -2,13 +2,13 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from starlette.concurrency import run_in_threadpool
 
 from app.ai.routing import route_mode
 from app.core.auth import Admin, CurrentUser, Session, unauthorized
 from app.core.responses import Result
-from app.models import Application, User, utc_now
+from app.models import Application, User, WorkflowRun, utc_now
 from app.schemas import (
     AdminAppFilter,
     AdminAppUpdate,
@@ -28,6 +28,7 @@ from app.services.apps import (
     find_owned,
     owned_apps,
 )
+from app.services.workflow_runs import new_run
 from app.services.workspaces import archive_directory, create_directory
 
 router = APIRouter(prefix="/apps", tags=["我的应用"])
@@ -39,6 +40,12 @@ logger = logging.getLogger(__name__)
 async def create_app(
     body: AppCreate, request: Request, user: CurrentUser, session: Session
 ) -> Result[AppView]:
+    if (
+        body.auto_start
+        and request.app.state.pool
+        and request.app.state.pool.graph is None
+    ):
+        raise HTTPException(503, "工作流服务未就绪，请稍后再试")
     mode = body.code_gen_type
     if mode == "auto":
         uid, token_version = user.id, user.token_version
@@ -55,6 +62,17 @@ async def create_app(
     )
     session.add(app)
     await session.flush()
+    launch = body.auto_start and request.app.state.pool is not None
+    if launch:
+        session.add(
+            new_run(
+                app,
+                user.token_version,
+                "initial",
+                app.init_prompt,
+                request.app.state.settings,
+            )
+        )
     try:
         directory = await run_in_threadpool(
             create_directory, request.app.state.settings.workspace_root, app
@@ -70,6 +88,8 @@ async def create_app(
         # Never recursively remove files on a failed database transaction.
         directory.rmdir()
         raise
+    if launch:
+        request.app.state.pool.wake.set()
     return Result(data=AppView.model_validate(app))
 
 
@@ -79,7 +99,30 @@ async def list_apps(
     session: Session,
     filters: Annotated[AppFilter, Query()],
 ) -> Result[Page[AppView]]:
-    return Result(data=await app_page(session, owned_apps(user.id), filters, AppView))
+    page = await app_page(session, owned_apps(user.id), filters, AppView)
+    items = {a.id: a for a in page.items}
+    if items:
+        ids = (
+            select(
+                func.coalesce(
+                    func.max(
+                        case((WorkflowRun.active_app_id.is_not(None), WorkflowRun.id))
+                    ),
+                    func.max(WorkflowRun.id),
+                )
+            )
+            .where(WorkflowRun.user_id == user.id, WorkflowRun.app_id.in_(items.keys()))
+            .group_by(WorkflowRun.app_id)
+        )
+        rows = await session.execute(
+            select(
+                WorkflowRun.app_id, WorkflowRun.status, WorkflowRun.current_step
+            ).where(WorkflowRun.id.in_(ids))
+        )
+        for aid, status, step in rows:
+            items[aid].task_status = status
+            items[aid].task_step = step
+    return Result(data=page)
 
 
 @router.get("/featured")
@@ -153,6 +196,13 @@ async def delete_managed(
 
 
 async def archive(app: Application, request: Request, session: Session) -> Result[bool]:
+    run = await session.scalar(
+        select(WorkflowRun).where(WorkflowRun.active_app_id == app.id).with_for_update()
+    )
+    if run:
+        run.status = "CANCELLED"
+        run.active_app_id = run.lease_until = None
+        run.finished_at = utc_now()
     app.deleted_at = utc_now()
     await session.flush()
     try:

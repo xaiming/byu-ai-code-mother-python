@@ -71,6 +71,7 @@ class AccessUpdate(Input):
 
 
 class AppCreate(Input):
+    auto_start: bool = False
     init_prompt: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)
     ]
@@ -154,6 +155,8 @@ class AppSummary(View):
 
 
 class AppView(AppSummary):
+    task_status: str | None = None
+    task_step: str | None = None
     user_id: int
     init_prompt: str
 
@@ -225,3 +228,32 @@ class ProjectView(View):
     version: VersionView | None
     files: dict[str, str]
     configured: bool
+
+
+class RunCreate(GenerateInput):
+    request_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class RunView(View):
+    run_id: str
+    app_id: int
+    user_message: str
+    generation_type: CodeType
+    intent: str | None
+    base_version_id: int | None
+    result_version_id: int | None
+    result_turn_id: int | None
+    status: str
+    current_step: str
+    retry_count: int
+    model_calls: int
+    error_message: str | None
+    retryable: bool
+    quality_result: dict | None
+    created_at: datetime
+    finished_at: datetime | None
+
+    @field_validator("created_at", "finished_at")
+    @classmethod
+    def mark_utc(cls, value: datetime | None):
+        return value.replace(tzinfo=UTC) if value else None

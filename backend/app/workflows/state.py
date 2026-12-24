@@ -1,6 +1,6 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -38,6 +38,14 @@ class QualityResult(BaseModel):
 
 
 class WorkflowState(TypedDict):
+    app_name: NotRequired[str]
+    init_prompt: NotRequired[str]
+    history: NotRequired[list[dict]]
+    intent: NotRequired[str]
+    needs_images: NotRequired[bool]
+    answer: NotRequired[str]
+    summary: NotRequired[str]
+    draft_ref: NotRequired[str]
     user_id: int
     app_id: int | None
     thread_id: str
@@ -96,7 +104,15 @@ class Services:
     builder: Callable[[dict[str, str]], Awaitable[str]] | None = None
     calls: int = 0
 
-    def charge(self):
+    reserve: Callable[[], Awaitable[None]] | None = None
+    snapshot: Callable[[dict[str, str]], Awaitable[str]] | None = None
+    load: Callable[[str], Awaitable[dict[str, str]]] | None = None
+    # Baseline of an interrupted Vue node, distinct from its partial draft.
+    resume_base: dict[str, str] | None = None
+
+    async def charge(self):
         if self.calls >= self.settings.workflow_max_model_calls:
             raise HTTPException(429, "工作流已达到模型调用次数上限")
+        if self.reserve:
+            await self.reserve()
         self.calls += 1

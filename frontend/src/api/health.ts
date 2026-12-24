@@ -7,6 +7,7 @@ export interface Services {
   api: Check
   mysql: Check | null
   redis: Check | null
+  workflow: Check | null
 }
 
 function isCheck(value: unknown): value is Check {
@@ -36,5 +37,5 @@ export async function checkServices(): Promise<Services> {
     .catch(() => null)
 
   const [api, data] = await Promise.all([live, ready])
-  return { api, mysql: data?.mysql ?? null, redis: data?.redis ?? null }
+  return { api, mysql: data?.mysql ?? null, redis: data?.redis ?? null, workflow: isCheck(data?.workflow) ? data.workflow : null }
 }

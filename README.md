@@ -1,10 +1,10 @@
 # BYU AI Code Mother · Python
 
-[需求文档](需求文档.md) · [阶段 0 源码映射](docs/源码映射.md) · [阶段 2 用户和应用管理](docs/用户和应用管理.md) · [阶段 3 AI 模型与对话](docs/AI模型与对话.md) · [阶段 4 AI 代码生成](docs/AI代码生成.md) · [阶段 5 文件工具调用](docs/文件工具调用.md) · [阶段 6 LangGraph 工作流](docs/LangGraph工作流.md)
+[需求文档](需求文档.md) · [阶段 0 源码映射](docs/源码映射.md) · [阶段 2 用户和应用管理](docs/用户和应用管理.md) · [阶段 3 AI 模型与对话](docs/AI模型与对话.md) · [阶段 4 AI 代码生成](docs/AI代码生成.md) · [阶段 5 文件工具调用](docs/文件工具调用.md) · [阶段 6 LangGraph 工作流](docs/LangGraph工作流.md) · [阶段 7 工作流业务整合](docs/工作流业务整合.md)
 
-当前完成阶段 6。登录后可在[工作流](http://127.0.0.1:5173/#workflow)中独立运行 LangGraph，查看素材选择、提示词增强、生成、质检、自动修复和网站预览。该页结果只保留在当前页面，离开或重新运行后清空。Vue 使用浏览器沙箱预览，npm 构建留到阶段 8。
+当前完成阶段 7。登录后在首页输入需求，系统自动选择项目类型、创建应用并开始执行。应用对话支持只读问答、创建和修改，展示工作流进度、源码、历史版本和网站预览。可暂停、继续、取消任务或重试可恢复的失败。关闭页面后后台继续运行，从“我的应用”重新进入即可查看进度。
 
-登录后在首页发送需求，系统自动选择项目类型、创建应用并进入对话。Vue 工程支持模型按需查阅、写入、修改和删除文件。工作台显示工具进度与源码，保存后自动预览网站。可以在同一对话中提问、继续修改或查看历史版本。点击“我的应用”中的卡片可继续之前的对话。管理员可调整账号权限。
+[工作流实验室](http://127.0.0.1:5173/#workflow)保留独立试跑功能，结果仅在当前页面可见。Vue 工程使用浏览器沙箱预览，服务端 npm 构建留到阶段 8。
 
 ## 本地启动
 
@@ -18,7 +18,7 @@
 
 使用对话或生成代码时，在根目录 `.env` 增加 `DEEPSEEK_API_KEY` 并重启后端。仅在后端配置密钥。未配置时可继续使用应用管理和历史查询。模型、超时和记忆窗口见 [.env.example](.env.example)。从旧版升级也需执行以下依赖安装和迁移命令。请同时备份数据库和 `CODE_ROOT` 下的版本目录。
 
-首页默认使用模型选型，再请求生成。手动选择 HTML、多文件或 Vue 可跳过选型请求。生成时会把应用初始需求、最近对话和本次要求发给配置的模型服务。HTML 和多文件模式会附带最新源码。Vue 模式通过工具按需读取文件，需要模型支持流式工具调用，一条消息可能触发多次计费请求。请勿放入密钥或敏感数据。网站在浏览器沙箱内预览，服务端不执行生成的脚本。
+首页默认使用模型选型，再启动工作流。手动选择 HTML、多文件或 Vue 可跳过选型请求。生成时会把应用初始需求、最近对话和本次要求发给配置的模型服务。HTML 和多文件模式会附带最新源码。Vue 模式通过工具按需读取文件，需要模型支持流式工具调用。生成后质检可能向模型发送项目源码。意图识别、生成、质检和重试都可能产生模型费用。请勿放入密钥或敏感数据。网站在浏览器沙箱内预览，服务端不执行生成的脚本。
 
 **终端一** 启动依赖、应用迁移并运行 FastAPI。
 
@@ -54,35 +54,38 @@ flowchart LR
   App --> Ready[并发就绪检查]
   Ready -->|SELECT 1| DB[(MySQL 8.4)]
   Ready -->|PING| Cache[(Redis 7.4)]
-  App -->|JWT 和所有权| Chat[应用对话]
+  Ready -->|PING| Store[(Redis 8)]
+  App -->|JWT 和所有权| Chat[兼容对话接口]
   Chat -->|完整问答| DB
   Chat -->|记忆窗口和并发锁| Cache
   Chat -->|ChatOpenAI| DeepSeek
-  App -->|JWT 和所有权| Code[代码生成]
-  App -->|登录后独立运行| Graph[LangGraph 工作流]
-  Graph -->|内存草稿| Draft[生成与质检]
-  Draft --> DeepSeek
-  Draft --> Tools
-  Code -->|按应用加锁| Cache
-  Code -->|HTML 和多文件流| DeepSeek
-  Code -->|Vue 工程草稿| Tools[LangChain 文件工具]
-  Tools <-->|工具调用与结果| DeepSeek
-  Code -->|版本与文件清单| DB
-  Code -->|完整源码| Files[(CODE_ROOT)]
+  App -->|应用对话| Runs[提交与控制任务]
+  Runs --> DB
+  DB -->|领取与续租| Worker[后台执行器]
+  Worker --> Graph[LangGraph]
+  Graph <-->|检查点| Store
+  Worker -->|事件| Store
+  Store -->|SSE| UI
+  Graph --> Tools[文件工具]
+  Graph --> DeepSeek
+  Tools --> Files[(CODE_ROOT)]
+  Worker -->|对话、版本、任务结果| DB
+  Worker -->|草稿与正式快照| Files
+  App -->|独立试跑| Lab[工作流实验室]
   Alembic --> DB
 ```
 
 | 地址 | 用途 |
 | --- | --- |
 | `GET /api/health/` | 兼容 Java，返回纯文本 healthy。页面计时包含浏览器到接口的往返。 |
-| `GET /api/health/ready` | 两个依赖均正常返回 200，超时或失败返回 503。data 中保留每项 ok 和后端测得的 latency_ms。 |
+| `GET /api/health/ready` | 已启用的依赖均正常返回 200，超时或失败返回 503。data 中保留每项 ok 和后端测得的 latency_ms。 |
 | `GET /api/openapi.json` | OpenAPI 接口定义。 |
 
 - `backend/app/main.py` 在应用生命周期中创建连接池与会话工厂，退出时关闭。每个业务请求可通过 `get_session` 获取独立会话。依赖故障时仍可访问进程探针，避免把依赖中断误判为进程退出。
 - `backend/app/core/` 集中管理配置、数据库、异常处理与统一 JSON 响应。成功码为 0，失败保留 HTTP 状态。探测默认超时 3 秒，日志输出到控制台。
-- `backend/migrations/` 版本 0001 建立 Alembic 版本跟踪，0002 创建 users、apps 表，0003 创建 chat_history 表和会话查询索引，0004 创建 code_generations 表和应用版本索引，0005 增加应用封面、优先级及精选索引。
+- `backend/migrations/` 版本 0001 建立 Alembic 版本跟踪，0002 创建 users、apps 表，0003 创建 chat_history 表和会话查询索引，0004 创建 code_generations 表和应用版本索引，0005 增加应用封面、优先级及精选索引，0006 创建 workflow_runs 任务表及索引。
 - `frontend/src/api/health.ts` 同时请求两个探针。检查失败显示异常，未能取得有效结果的依赖显示未知。
-- Compose 只在回环地址发布 MySQL 13306 和 Redis 16379。MySQL 的初始化变量仅在空数据卷首次启动时生效。若调整端口，请同步检查后端配置。
+- Compose 只在回环地址发布 MySQL 13306、会话 Redis 16379、工作流 Redis 8 端口 16380。使用外部服务时，`WORKFLOW_REDIS_URL` 需要支持 JSON 与 Search。MySQL 的初始化变量仅在空数据卷首次启动时生效。若调整端口，请同步检查后端配置。
 
 ## 验收
 
@@ -103,7 +106,7 @@ npm test
 npm run build
 ```
 
-验收标准为迁移无差异、含集成测试的后端套件和前端测试通过、Vue 类型检查与生产构建通过、服务状态页显示 3 项可用。默认测试使用隔离的 SQLite 和模拟 Redis。开启集成测试后使用真实 MySQL 事务和 Redis，通过本机 Chat Completions 测试服务验证模型调用、SSE 和应用重启恢复。测试不消耗 DeepSeek 额度。
+验收标准为迁移无差异、含集成测试的后端套件和前端测试通过、Vue 类型检查与生产构建通过、启用工作流时服务状态页显示 4 项可用。默认测试使用隔离的 SQLite 和模拟 Redis。开启集成测试后使用真实 MySQL 事务和 Redis，通过本机 Chat Completions 测试服务验证模型调用、SSE 和应用重启恢复。测试不消耗 DeepSeek 额度。
 
 ## 阶段复盘
 

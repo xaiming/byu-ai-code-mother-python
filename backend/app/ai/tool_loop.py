@@ -1,7 +1,7 @@
 """Drive Vue generation with LangChain tool calls and one unpublished draft."""
 
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 
 from langchain_core.messages import (
@@ -65,8 +65,12 @@ def completed_reply(chunks: list[AIMessageChunk]):
 
 
 class ToolLoop:
-    def __init__(self, original: dict[str, str]):
+    def __init__(self, original: dict[str, str], *, read_only: bool = False):
         self.workspace = Workspace(original)
+        if read_only:
+            self.workspace.tools = {
+                k: self.workspace.tools[k] for k in ("readDir", "readFile")
+            }
         self.answer: str | None = None
         self.summary = ""
         self.failures = 0
@@ -110,7 +114,8 @@ class ToolLoop:
         model: ChatOpenAI,
         context: list[BaseMessage],
         timeout: int,
-        before_call: Callable[[], None] | None = None,
+        before_call: Callable[[], Awaitable[None]] | None = None,
+        on_file: Callable[[dict[str, str]], Awaitable[str]] | None = None,
     ) -> AsyncIterator[dict]:
         tools = self.workspace.tools
         bound = model.bind_tools(list(tools.values()))
@@ -120,7 +125,7 @@ class ToolLoop:
         async with model_request(timeout):
             for _ in range(MAX_ROUNDS):
                 if before_call:
-                    before_call()
+                    await before_call()
                 chunks = []
                 async with aclosing(bound.astream(messages)) as stream:
                     async for chunk in stream:
@@ -170,6 +175,8 @@ class ToolLoop:
                     )
                     path = args.get("relativeFilePath", args.get("relativeDirPath", ""))
                     if ok and name in MUTATIONS:
+                        if on_file:
+                            await on_file(self.workspace.files)
                         for event in file_events(path, self.workspace.files):
                             yield event
                     yield {

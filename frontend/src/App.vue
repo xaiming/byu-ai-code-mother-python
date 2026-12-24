@@ -71,7 +71,7 @@ async function saveProfile() {
       <nav>
         <a href="#" :class="{ active: !route || chatId }"><House :size="16" />首页</a>
         <a v-if="user" href="#apps" :class="{ active: route === '#apps' }"><LayoutGrid :size="16" />应用管理</a>
-        <a v-if="user" href="#workflow" :class="{ active: route === '#workflow' }"><Workflow :size="16" />工作流</a>
+        <a v-if="user" href="#workflow" :class="{ active: route === '#workflow' }"><Workflow :size="16" />工作流实验室</a>
         <a v-if="user?.userRole === 'admin'" href="#users" :class="{ active: route === '#users' }">
           <Users :size="16" />用户管理
         </a>

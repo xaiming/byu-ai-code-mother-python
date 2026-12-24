@@ -22,6 +22,7 @@ class Check(BaseModel):
 class Dependencies(BaseModel):
     mysql: Check
     redis: Check
+    workflow: Check | None = None
 
 
 async def probe(
@@ -45,7 +46,7 @@ async def liveness() -> str:
 
 @router.get("/ready", responses={503: {"model": Result[Dependencies]}})
 async def readiness(request: Request, response: Response) -> Result[Dependencies]:
-    """并行探测 MySQL 与 Redis，任一不可用时返回 503。"""
+    """探测 MySQL、会话缓存和已启用的工作流存储。"""
     state = request.app.state
     timeout = state.settings.probe_timeout
     mysql, redis = await asyncio.gather(
@@ -53,8 +54,12 @@ async def readiness(request: Request, response: Response) -> Result[Dependencies
         probe("redis", state.redis.ping, timeout),
     )
     response.headers["Cache-Control"] = "no-store"
-    data = Dependencies(mysql=mysql, redis=redis)
-    if not (mysql.ok and redis.ok):
+    workflow = None
+    if state.pool:
+        workflow = await probe("workflow", state.pool.redis.ping, timeout)
+        workflow.ok = workflow.ok and state.pool.graph is not None
+    data = Dependencies(mysql=mysql, redis=redis, workflow=workflow)
+    if not (mysql.ok and redis.ok and (workflow is None or workflow.ok)):
         response.status_code = 503
         return Result(code=50300, message="依赖服务未就绪", data=data)
     return Result(data=data)

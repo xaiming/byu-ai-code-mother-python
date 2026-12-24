@@ -8,6 +8,7 @@ from app.ai.code_parser import InvalidProject, validate_project
 from app.ai.codegen import code_messages
 from app.ai.draft import Draft
 from app.ai.routing import route_mode
+from app.schemas import TurnView
 from app.workflows.review import ask, collect, review
 from app.workflows.state import QualityResult, Services, WorkflowState
 
@@ -51,7 +52,7 @@ async def prompt_enhancer(state: WorkflowState, services: Services) -> dict:
 async def router(state: WorkflowState, services: Services) -> dict:
     mode = state["generation_type"]
     if not mode:
-        services.charge()
+        await services.charge()
         mode = await route_mode(services.chat, state["original_prompt"])
     return {"generation_type": mode}
 
@@ -65,10 +66,21 @@ async def code_generator(state: WorkflowState, services: Services) -> dict:
     if previous:
         instruction += (
             "\n\n请根据上轮质检结果修复代码，保留其他功能，返回符合规定的完整结果。\n"
-            + previous.model_dump_json()
+            + QualityResult.model_validate(previous).model_dump_json()
         )
     files = state["draft_files"]
-    context = code_messages(mode, state["original_prompt"], instruction, files, [])
+    if services.resume_base is not None and mode == "vue_project":
+        instruction += (
+            "\n本轮生成已中断并恢复。先用 readDir 和 readFile 查看草稿，"
+            "保留已完成的修改，补齐剩余内容。若已完成可直接调用 exit。"
+        )
+    context = code_messages(
+        mode,
+        state.get("init_prompt", state["original_prompt"]),
+        instruction,
+        files,
+        [TurnView.model_validate(t) for t in state.get("history", [])],
+    )
     draft = Draft(mode, files)
     try:
         async with aclosing(
@@ -77,6 +89,8 @@ async def code_generator(state: WorkflowState, services: Services) -> dict:
                 context,
                 services.settings.codegen_timeout_seconds,
                 services.charge,
+                services.snapshot,
+                services.resume_base,
             )
         ) as events:
             async for event in events:
@@ -95,7 +109,7 @@ async def code_generator(state: WorkflowState, services: Services) -> dict:
     except InvalidProject as exc:
         # A bad stream must never replace a previously complete draft.
         return {"error_message": str(exc)}
-    return {"draft_files": draft.files, "error_message": ""}
+    return {"draft_files": draft.files, "error_message": "", "summary": draft.summary}
 
 
 async def code_quality_check(state: WorkflowState, services: Services) -> dict:

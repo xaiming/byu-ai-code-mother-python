@@ -10,6 +10,8 @@ export interface User {
 
 export const types = { html: '单文件 HTML', multi_file: '多文件', vue_project: 'Vue 工程' }
 export interface AppSummary {
+  taskStatus?: string | null
+  taskStep?: string | null
   id: number
   appName: string
   priority: number

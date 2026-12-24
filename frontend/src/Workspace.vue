@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { taskLabel } from './api/runs'
 import { ArrowUp, Boxes, ChartNoAxesCombined, CodeXml, Files, FolderPlus, LoaderCircle, MessageSquare, Pencil, PenLine, Search, Sparkles, Store, Trash2 } from '@lucide/vue'
 import { api, types, type Application, type Page } from './api/client'
 import Modal from './Modal.vue'
@@ -27,7 +28,7 @@ async function create() {
   createError.value = ''
   try {
     const app = await api<Application>('/apps', 'POST',
-      { initPrompt: prompt.value.trim(), codeGenType: mode.value }, AbortSignal.timeout(30000))
+      { initPrompt: prompt.value.trim(), codeGenType: mode.value, autoStart: true }, AbortSignal.timeout(30000))
     emit('created', app.id)
   } catch (e) { createError.value = (e as Error).message }
   finally { creating.value = false }
@@ -59,6 +60,11 @@ async function load(next = 1, filter = query.value) {
 }
 
 onMounted(() => load())
+const refresh = window.setInterval(() => {
+  if (!document.hidden && !busy.value && !modal.value && result.value.items.some(item =>
+    ['RUNNING','PENDING','PAUSING','RECOVERING','PAUSED'].includes(item.taskStatus ?? ''))) load(page.value)
+}, 5000)
+onUnmounted(() => clearInterval(refresh))
 
 function open(action: keyof typeof titles, item?: Application) {
   error.value = ''
@@ -138,7 +144,8 @@ async function save() {
             <span :class="['app-type', item.codeGenType]">
               <component :is="icons[item.codeGenType]" :size="18" />{{ types[item.codeGenType] }}
             </span>
-            <time :datetime="item.updatedAt">{{ new Date(item.updatedAt).toLocaleDateString('zh-CN') }} 更新</time>
+            <time v-if="item.taskStatus" :title="item.updatedAt">{{ taskLabel(item.taskStatus, item.taskStep ?? '') }}</time>
+            <time v-else :datetime="item.updatedAt">{{ new Date(item.updatedAt).toLocaleDateString('zh-CN') }} 更新</time>
           </span>
           <strong>{{ item.appName }}</strong>
           <span class="excerpt">{{ item.initPrompt }}</span>

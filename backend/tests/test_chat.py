@@ -237,6 +237,7 @@ async def test_live_redis_mysql_and_restart(app, client, compatible_server):
         deepseek_api_key="local-test-token",
         deepseek_base_url=base_url,
         deepseek_model="deepseek-flash",
+        workflow_workers=0,
     )
     try:
         for i in range(2):

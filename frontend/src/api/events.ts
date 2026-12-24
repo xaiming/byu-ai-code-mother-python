@@ -19,7 +19,9 @@ export async function* streamEvents(response: Response) {
         const json = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5)).join('\n')
         const data = JSON.parse(json)
         if (event === 'error') throw new Error(data.message || '请求中断')
-        yield { event, data }
+        const id = lines.find(line => line.startsWith('id:'))?.slice(3).trim()
+        yield { event, data, id }
+        if (event === 'run_finished') return
         if (event === 'done' || event === 'workflow_completed' || event === 'workflow_error') return
       }
     }

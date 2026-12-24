@@ -16,7 +16,7 @@ from app.ai.draft import Draft
 from app.ai.memory import Conversation
 from app.core.auth import unauthorized
 from app.core.config import Settings
-from app.models import Application, ChatTurn, Generation, User
+from app.models import Application, ChatTurn, Generation, User, WorkflowRun, utc_now
 from app.schemas import GenerateInput, VersionView
 from app.services.apps import find_owned
 from app.services.code_files import manifest, read_version, write_version
@@ -73,10 +73,28 @@ class Generator:
         previous_turn: int | None,
         answer: str | None,
         summary: str,
+        task: WorkflowRun | None = None,
     ) -> VersionView | None:
         async with self.sessions.begin() as db:
             app = await find_owned(db, self.app.user_id, self.app.id, lock=True)
-            user = await db.get(User, app.user_id)
+            run = await db.scalar(
+                select(WorkflowRun)
+                .where(WorkflowRun.active_app_id == app.id)
+                .with_for_update()
+            )
+            if task:
+                if (
+                    not run
+                    or run.id != task.id
+                    or run.epoch != task.epoch
+                    or run.status != "RUNNING"
+                    or not run.lease_until
+                    or run.lease_until <= utc_now()
+                ):
+                    raise HTTPException(409, "任务已停止或被其他执行器接管")
+            elif run:
+                raise HTTPException(409, "工作流正在执行")
+            user = await db.get(User, app.user_id, with_for_update=True)
             if (
                 not user
                 or not user.is_active
@@ -96,6 +114,12 @@ class Generator:
                 answer=answer or "",
             )
             db.add(turn)
+            if run:
+                await db.flush()
+                run.result_turn_id = turn.id
+                run.status = "COMPLETED"
+                run.active_app_id = run.lease_until = None
+                run.finished_at = utc_now()
             if answer is not None:
                 return None
             row = Generation(
@@ -108,6 +132,8 @@ class Generator:
             )
             db.add(row)
             await db.flush()
+            if run:
+                run.result_version_id = row.id
             action = "更新" if previous else "生成"
             description = summary or f"已{action}网站，共 {len(files)} 个文件。"
             turn.answer = f"{description} 已保存版本 #{row.id}。"

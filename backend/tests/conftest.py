@@ -37,7 +37,10 @@ async def app(tmp_path, request):
                 finally:
                     await transaction.rollback()
         else:
-            engine = create_async_engine("sqlite+aiosqlite://")
+            url = "sqlite+aiosqlite://"
+            if getattr(request, "param", None) == "disk":
+                url += "/" + (tmp_path / "parallel.db").as_posix()
+            engine = create_async_engine(url)
             try:
                 async with engine.begin() as conn:
                     await conn.run_sync(Base.metadata.create_all)

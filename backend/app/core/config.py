@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     workflow_timeout_seconds: int = Field(default=600, ge=1, le=1800)
     workflow_max_model_calls: int = Field(default=48, ge=1, le=150)
     workflow_enhance: bool = True
+    workflow_redis_url: RedisDsn = Field(
+        default="redis://127.0.0.1:16380/0", repr=False
+    )
+    workflow_workers: int = Field(default=3, ge=0, le=16)
 
     @property
     def chat_configured(self) -> bool:
