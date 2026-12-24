@@ -1,13 +1,9 @@
 <script setup lang="ts">
 import { Check, CircleAlert, LoaderCircle, Minus, Square } from '@lucide/vue'
-import { steps, type Run, type NodeId } from '../api/workflow'
+import { stepState, steps, type Run, type NodeId } from '../api/workflow'
 const props = defineProps<{ run: Run }>()
 function status(node: NodeId) {
-  const run = props.run
-  if (run.current === node && run.state !== 'completed') return run.state
-  if (run.completed[node] === '无需构建') return 'skip'
-  if (run.completed[node] === '未通过') return 'failed'
-  return run.completed[node] ? 'done' : 'idle'
+  return stepState(props.run, node)
 }
 </script>
 <template>
@@ -23,6 +19,7 @@ function status(node: NodeId) {
       </span>
       {{ label }}
       <small v-if="status(id) === 'running'">{{ id === 'code_generator' && run.retry ? '修复 ' + run.retry + '/' + run.maxRetries : '执行中' }}</small>
+      <small v-else-if="status(id) === 'failed'">{{ run.completed[id] || '失败' }}</small>
       <small v-else>{{ run.completed[id] }}</small>
     </li>
   </ol>

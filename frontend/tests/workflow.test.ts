@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { emptyRun, executeWorkflow, type WorkflowInput } from '../src/api/workflow'
+import { emptyRun, executeWorkflow, stepState, type WorkflowInput } from '../src/api/workflow'
 
 const input: WorkflowInput = { originalPrompt: '个人博客', codeGenType: 'auto', enhance: true }
 afterEach(() => vi.unstubAllGlobals())
@@ -67,18 +67,36 @@ it('records Vue build logs, the built dist and tool errors', async () => {
 it('reports a failed Vue build instead of marking it built', async () => {
   const result = { status: 'failed', phase: 'build', durationMs: 8, log: 'src/App.vue', message: 'Vue 编译失败' }
   feed(
+    ['node_started', { node: 'project_builder' }],
     ['build_log', { phase: 'build', text: 'vite build' }],
     ['build_completed', { build_status: 'failed', result }],
-    ['workflow_error', { message: 'Vue 编译失败', status_code: 422 }],
+    ['workflow_error', { message: 'Vue 编译失败', status_code: 422, node: 'project_builder' }],
   )
   const run = emptyRun()
   await executeWorkflow(run, input, new AbortController().signal)
   expect(run.state).toBe('failed')
   expect(run.error).toBe('Vue 编译失败')
+  expect(run.current).toBe('project_builder')
+  expect(run.completed.project_builder).toBe('失败')
+  expect(stepState(run, 'project_builder')).toBe('failed')
   expect(run.buildResult).toEqual(result)
   expect(run.buildLog).toBe('vite build')
   expect(run.messages).toContain('构建失败：Vue 编译失败')
-  expect(run.completed.project_builder).toBeUndefined()
+})
+
+it('never marks a failed or skipped step as done', () => {
+  const run = emptyRun()
+  run.completed.code_quality_check = '已通过'
+  run.completed.project_builder = '失败'
+  expect(stepState(run, 'code_quality_check')).toBe('done')
+  expect(stepState(run, 'project_builder')).toBe('failed')
+  run.state = 'completed'
+  expect(stepState(run, 'project_builder')).toBe('failed')
+  run.completed.project_builder = '无需构建'
+  expect(stepState(run, 'project_builder')).toBe('skip')
+  run.state = 'failed'
+  run.current = 'code_generator'
+  expect(stepState(run, 'code_generator')).toBe('failed')
 })
 
 it('stops on cancellation, workflow errors, missing output or interrupted streams', async () => {

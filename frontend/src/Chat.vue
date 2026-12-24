@@ -39,7 +39,7 @@ watch(() => props.progress, async () => {
         <p class="question">{{ turn.question }}</p>
         <div class="answer"><Bot :size="19" /><div class="reply"><p>{{ turn.answer }}</p>
           <details v-for="item in recent.filter(r => r.resultTurnId === turn.id)" :key="item.runId">
-            <summary>执行详情 · {{ item.intent === 'CHAT' ? '对话' : '质检通过' }}</summary>
+            <summary>执行详情 · {{ item.intent === 'CHAT' ? '对话' : item.buildResult?.status === 'failed' ? '构建失败' : '质检通过' }}</summary>
             <p>模型调用 {{ item.modelCalls }} 次 · 自动修复 {{ item.retryCount }} 次</p>
             <p v-for="hint in item.qualityResult?.suggestions" :key="hint">{{ hint }}</p>
             <details v-if="item.buildResult">

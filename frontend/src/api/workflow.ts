@@ -40,6 +40,19 @@ export function emptyRun(): Run {
   }
 }
 
+export type StepState =
+  | 'idle' | 'running' | 'failed' | 'stopped' | 'done' | 'skip'
+
+export function stepState(run: Run, node: NodeId): StepState {
+  const detail = run.completed[node] ?? ''
+  if (detail.includes('失败') || detail === '未通过') return 'failed'
+  if (detail === '无需构建') return 'skip'
+  if (run.current === node && run.state !== 'completed') {
+    return run.state === 'running' ? 'running' : run.state
+  }
+  return detail ? 'done' : 'idle'
+}
+
 export async function executeWorkflow(run: Run, body: WorkflowInput, signal: AbortSignal) {
   run.state = 'running'
   let current = ''
@@ -127,6 +140,11 @@ export async function executeWorkflow(run: Run, body: WorkflowInput, signal: Abo
           break
         case 'workflow_error':
           run.calls = data.model_calls
+          if (data.node && Object.hasOwn(steps, data.node)) {
+            const failed = data.node as NodeId
+            run.current = failed
+            run.completed[failed] = '失败'
+          }
           throw new Error(data.message)
         case 'workflow_completed':
           if (!data.files?.['index.html'] || !Object.hasOwn(types, data.generation_type)) {
